@@ -874,7 +874,7 @@ const app = $('app'), view = $('view'), g = view.getContext('2d');
 const STEP = { U: [0, -1], D: [0, 1], L: [-1, 0], R: [1, 0] };
 const HEARTS = 3, HINTS = 3;
 const BIG_FROM = 4;                 // the big snake joins at level 5
-const BIG_SCALE = 1.45, TRACK = 0.74, RIM = 1.4;   // its size, how far outside the dots it runs, and the room it needs
+const BIG_SCALE = 1.45, TRACK = 1.35, RIM = 2;   // its size, how far outside the dots it runs, and the room it needs
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /* ---------- progress: apples won per level, as one digit each ---------- */
