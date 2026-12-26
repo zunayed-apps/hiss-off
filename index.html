@@ -1,0 +1,907 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hiss Off</title>
+<meta name="description" content="A tap puzzle with 100 levels. Send every snake out without a bite.">
+<style>
+:root {
+  --pit: #0d3d35; --raise: #1c5f53; --edge: #062a24; --text: #fff4dc; --soft: #b4d8c9;
+  --sun: #ffc83d; --sun-edge: #c98407; --ink: #2b1a00; --coral: #ff6a4d; --leaf: #62d99a;
+  --gap: clamp(8px, 2.4vmin, 20px);
+}
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; overflow: hidden; background: var(--pit); overscroll-behavior: none; }
+body {
+  color: var(--text); font: 700 16px/1.35 ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", Nunito, "Varela Round", system-ui, sans-serif;
+  -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent;
+}
+#app { position: fixed; inset: 0; }
+#view { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; outline: none; }
+section { position: absolute; inset: 0; display: none; }
+[data-screen=loading] #loading { display: grid; place-items: center; font-size: 20px; }
+[hidden] { display: none !important; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+button {
+  font: inherit; font-weight: 800; color: inherit; border: 0; cursor: pointer; touch-action: manipulation;
+  border-radius: 14px; min-height: 44px; padding: 8px 16px; white-space: nowrap;
+}
+.quiet { background: var(--raise); box-shadow: 0 3px 0 var(--edge); }
+.main { background: var(--sun); color: var(--ink); box-shadow: 0 5px 0 var(--sun-edge); font-size: 21px; min-height: 58px; padding: 10px 34px; border-radius: 18px; }
+button:active:not(:disabled) { transform: translateY(3px); box-shadow: none; }
+button:focus-visible, #view:focus-visible { outline: 3px solid var(--text); outline-offset: 3px; }
+#view:focus-visible { outline-offset: -3px; }
+button:disabled { cursor: default; opacity: .55; }
+@media (hover: hover) { .quiet:hover:not(:disabled) { background: #27715f; } .main:hover:not(:disabled) { background: #ffd564; } }
+
+/* Playing */
+[data-screen=play] #play { display: grid; grid-template: auto minmax(0, 1fr) auto auto / minmax(0, 1fr); pointer-events: none;
+  padding: max(var(--gap), env(safe-area-inset-top)) max(var(--gap), env(safe-area-inset-right)) max(var(--gap), env(safe-area-inset-bottom)) max(var(--gap), env(safe-area-inset-left)); gap: var(--gap); }
+#play button { pointer-events: auto; }
+#play header { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; }
+#play header button { justify-self: start; }
+.title { text-align: center; }
+.title h1 { font-size: 21px; line-height: 1.15; font-weight: 800; }
+#left { color: var(--soft); font-size: 14px; font-variant-numeric: tabular-nums; }
+#hearts { justify-self: end; display: flex; gap: 4px; }
+#hearts svg { width: 24px; height: 22px; fill: var(--coral); transition: transform .25s, fill .25s; }
+#hearts svg.lost { fill: var(--raise); transform: scale(.8); }
+#tip { text-align: center; min-height: 1.35em; text-wrap: balance; }
+#tip:empty { display: none; }
+#play footer { display: flex; justify-content: center; gap: 12px; }
+#hint b { display: inline-block; min-width: 1.5em; margin-left: 4px; border-radius: 9px; background: var(--sun); color: var(--ink); text-align: center; }
+#hint.nudge { animation: nudge .3s; }
+@keyframes nudge { 30% { transform: translateX(-5px); } 70% { transform: translateX(5px); } }
+
+.result { position: absolute; inset: 0; margin: auto; width: min(92%, 380px); height: fit-content; text-align: center; display: grid; justify-items: center; gap: 12px; pointer-events: auto; animation: rise .28s ease-out; }
+.result h2 { font-size: 32px; line-height: 1.1; font-weight: 800; }
+.result p { color: var(--soft); text-wrap: balance; }
+.result .main { margin-top: 10px; }
+.card { background: #134b41; border-radius: 26px; padding: 28px 22px 30px; box-shadow: 0 0 0 200vmax rgb(4 30 26 / .68); }
+.apples { display: flex; gap: 12px; align-items: end; }
+.apples svg { width: 62px; height: 68px; animation: pop .4s backwards cubic-bezier(.3, 1.7, .5, 1); }
+.apples svg:nth-child(2) { width: 78px; height: 86px; animation-delay: .14s; }
+.apples svg:nth-child(3) { animation-delay: .28s; }
+/* custom properties, because selectors cannot reach inside <use> */
+.leaf { fill: var(--leaf); } .flesh { fill: var(--coral); }
+.apples .off { --leaf: var(--raise); --coral: var(--raise); }
+@keyframes pop { from { transform: scale(0); } }
+@keyframes rise { from { opacity: 0; transform: translateY(14px); } }
+
+/* Home */
+[data-screen=home] #home { display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); padding: var(--gap); pointer-events: none; }
+.home-actions { display: grid; justify-items: center; gap: 14px; padding-bottom: 24vh; }
+.home-actions button { pointer-events: auto; }
+#home p, #levels header p { display: flex; align-items: center; gap: 7px; font-variant-numeric: tabular-nums; }
+#home p svg, #levels p svg { width: 19px; height: 21px; }
+
+/* Level list */
+[data-screen=levels] #levels { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); background: var(--pit); padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
+#levels header { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: var(--gap); }
+#levels header button { justify-self: start; } #levels header h1 { font-size: 21px; font-weight: 800; } #levels header p { justify-self: end; }
+#grid { overflow-y: auto; padding: 4px var(--gap) 28px; display: grid; grid-template-columns: repeat(auto-fill, minmax(58px, 1fr)); gap: 10px; align-content: start; width: min(100%, 860px); margin: 0 auto; }
+#grid button { padding: 7px 0 8px; min-height: 60px; font-size: 19px; line-height: 1; display: grid; justify-items: center; align-content: center; gap: 7px; font-variant-numeric: tabular-nums; background: var(--raise); box-shadow: 0 3px 0 var(--edge); touch-action: pan-y; }
+#grid button:disabled { background: #11483e; box-shadow: none; color: #93bdad; opacity: 1; }
+#grid .now { background: var(--sun); color: var(--ink); box-shadow: 0 3px 0 var(--sun-edge); }
+#grid i { display: flex; gap: 4px; height: 8px; } #grid i::before, #grid i::after, #grid i b { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #0a352d; }
+#grid [data-a="1"] i::before, #grid [data-a="2"] i::before, #grid [data-a="2"] i b, #grid [data-a="3"] i::before, #grid [data-a="3"] i::after, #grid [data-a="3"] i b { background: var(--coral); }
+#grid button:not([data-a]) i { display: none; }
+
+/* Wide screens: controls beside the board */
+@media (min-aspect-ratio: 11/10) {
+  [data-screen=play] #play { grid-template: minmax(0, 1fr) auto auto / clamp(132px, 20vw, 240px) minmax(0, 1fr); }
+  #play header { grid-row: 1; grid-column: 1; grid-template-columns: 1fr; align-content: start; gap: var(--gap); }
+  .title { text-align: left; } #hearts { justify-self: start; }
+  #stage { grid-column: 2; grid-row: 1 / 4; }
+  #tip { grid-column: 1; grid-row: 2; text-align: left; font-size: 15px; }
+  #play footer { grid-column: 1; grid-row: 3; flex-wrap: wrap; justify-content: start; }
+  .result { left: clamp(132px, 20vw, 240px); }
+  .home-actions { grid-auto-flow: column; justify-content: center; align-items: center; padding-bottom: clamp(6px, 7vh, 70px); }
+}
+@media (max-height: 420px) {
+  button { min-height: 38px; padding: 5px 13px; } .main { min-height: 46px; font-size: 18px; }
+  .result { gap: 6px; } .result h2 { font-size: 24px; } .result .main { margin-top: 4px; } .card { padding: 16px; }
+  .apples svg { width: 36px; height: 40px; } .apples svg:nth-child(2) { width: 44px; height: 49px; }
+}
+@media (max-height: 250px) {
+  #play header { gap: 4px; } #tip, #left { display: none; } #play footer { gap: 6px; } button { min-height: 32px; font-size: 14px; }
+  .apples { display: none; }
+}
+@media (max-width: 330px) { button { padding-inline: 11px; font-size: 14px; } .title h1 { font-size: 17px; } #left { font-size: 12px; } #hearts svg { width: 18px; } .main { font-size: 18px; } }
+.paused * { animation-play-state: paused !important; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+.fake-ad { position: fixed; inset: 0; z-index: 9; display: grid; place-content: center; justify-items: center; gap: 10px; background: #111; color: #fff; text-align: center; padding: 20px; }
+.fake-ad p { font-size: 28px; } .fake-ad span { color: #bbb; } .fake-ad button { margin-top: 14px; }
+</style>
+</head>
+<body>
+<svg class="sr" aria-hidden="true">
+  <symbol id="heart" viewBox="0 0 24 22"><path d="M12 21.2C5 15.8 1 12 1 7.2 1 3.7 3.7 1 7 1c2 0 3.9 1 5 2.6C13.1 2 15 1 17 1c3.300 0 6 2.700 6 6.200 0 4.800-4 8.600-11 14z"/></symbol>
+  <symbol id="apple" viewBox="0 0 40 44"><path class="leaf" d="M21 11c0-6 4-9.500 10-9.500 0 6-4 9.500-10 9.500z"/><path class="flesh" d="M20 14c2.200-1.800 5-3 8-3 6 0 10 5 10 12 0 10-6 20-12 20-2.500 0-4-1-6-1s-3.500 1-6 1C8 43 2 33 2 23c0-7 4-12 10-12 3 0 5.800 1.200 8 3z"/></symbol>
+</svg>
+
+<div id="app" data-screen="loading">
+  <canvas id="view" tabindex="0" role="application" aria-label="Snake board. Arrow keys choose a snake, Enter sends it out."></canvas>
+
+  <section id="loading">Loading…</section>
+
+  <section id="play">
+    <header>
+      <button id="open-levels" class="quiet">Levels</button>
+      <div class="title"><h1 id="level-name">Level 1</h1><p id="left"></p></div>
+      <div id="hearts" role="img"></div>
+    </header>
+    <div id="stage"></div>
+    <p id="tip"></p>
+    <footer>
+      <button id="restart" class="quiet">Restart</button>
+      <button id="hint" class="quiet">Hint <b id="hints-left">3</b></button>
+    </footer>
+    <div id="win" class="result" hidden>
+      <div class="apples" id="win-apples" role="img"></div>
+      <h2 id="win-title"></h2>
+      <p id="win-text"></p>
+      <button id="next" class="main">Next level</button>
+    </div>
+    <div id="lose" class="result card" hidden>
+      <h2>Three bites!</h2>
+      <p>A snake can only leave when nothing is in front of its head.</p>
+      <button id="retry" class="main">Try again</button>
+    </div>
+  </section>
+
+  <section id="home">
+    <h1 class="sr">Hiss Off</h1>
+    <div id="logo-space"></div>
+    <div class="home-actions">
+      <button id="start" class="main">Play</button>
+      <button id="home-levels" class="quiet">Levels</button>
+      <p id="home-apples"><svg><use href="#apple"/></svg><span id="apple-total"></span></p>
+    </div>
+  </section>
+
+  <section id="levels">
+    <header><button id="back" class="quiet">Back</button><h1>Levels</h1><p><svg><use href="#apple"/></svg><span id="levels-total"></span></p></header>
+    <div id="grid"></div>
+  </section>
+
+  <div id="say" class="sr" aria-live="polite"></div>
+</div>
+
+<script>
+// Generated by tools/generate-levels.mjs. Each snake is [headX, headY, steps from head to tail].
+const LEVELS = [
+  { w: 4, h: 5, s: [[1,1,"DD"],[3,2,"LD"],[0,4,"RR"]] },
+  { w: 5, h: 5, s: [[2,2,"LL"],[4,1,"DDD"],[1,0,"RR"],[1,4,"RR"]] },
+  { w: 4, h: 5, s: [[2,1,"URD"],[1,0,"D"],[0,0,"D"],[0,2,"DRU"],[3,3,"ULD"],[2,4,"LL"]] },
+  { w: 5, h: 6, s: [[4,0,"LD"],[0,5,"R"],[0,4,"R"],[0,3,"U"],[3,4,"LU"],[2,5,"R"],[4,5,"U"],[1,0,"LD"],[3,2,"D"],[2,0,"DL"],[4,1,"DD"],[1,3,"UR"]] },
+  { w: 5, h: 7, s: [[1,6,"LUU"],[2,2,"LUU"],[3,1,"L"],[4,2,"L"],[2,5,"LU"],[3,0,"L"],[4,6,"LL"],[2,3,"R"],[4,3,"D"],[0,2,"UU"],[0,3,"R"],[4,5,"LUL"],[4,0,"D"]] },
+  { w: 5, h: 7, s: [[1,6,"URD"],[2,4,"U"],[0,2,"RUL"],[4,1,"DDLD"],[4,0,"L"],[0,3,"DDD"],[1,4,"U"],[3,5,"DR"],[4,4,"D"],[2,0,"LL"],[2,1,"RDL"]] },
+  { w: 6, h: 7, s: [[2,6,"U"],[4,0,"LDLU"],[1,5,"ULDD"],[4,4,"U"],[4,2,"U"],[3,6,"U"],[1,0,"LDDRU"],[2,2,"R"],[5,3,"DDDLU"],[5,1,"D"],[3,4,"ULD"],[0,3,"R"]] },
+  { w: 6, h: 8, s: [[3,0,"DDLL"],[2,0,"D"],[0,4,"R"],[5,0,"DLU"],[2,6,"LLD"],[0,5,"R"],[1,3,"L"],[5,3,"U"],[0,2,"UURD"],[4,2,"DLL"],[2,4,"RRDRU"],[3,7,"LL"],[4,7,"U"],[2,5,"RD"],[5,7,"U"]] },
+  { w: 6, h: 8, s: [[2,2,"DL"],[4,6,"U"],[1,7,"URR"],[1,4,"DL"],[0,6,"D"],[5,1,"ULLD"],[0,0,"D"],[0,2,"DD"],[1,0,"RDLD"],[3,5,"LU"],[3,4,"UU"],[4,4,"U"],[5,7,"UUU"],[3,7,"L"],[5,3,"ULU"]] },
+  { w: 8, h: 9, s: [[7,4,"L"],[4,3,"LDDL"],[6,7,"U"],[5,7,"L"],[4,5,"URDD"],[4,0,"L"],[6,5,"R"],[5,1,"L"],[2,6,"DL"],[2,3,"DLU"],[1,6,"ULU"],[4,8,"L"],[3,7,"UR"],[1,2,"RUR"],[5,2,"DRU"],[3,2,"R"]] },
+  { w: 4, h: 6, s: [[1,0,"L"],[0,5,"UR"],[1,5,"R"],[2,4,"RD"],[0,2,"DR"],[2,2,"D"],[3,0,"DLU"],[3,2,"D"],[0,1,"RD"]] },
+  { w: 5, h: 6, s: [[1,1,"R"],[2,4,"R"],[0,4,"RDL"],[0,0,"D"],[1,0,"R"],[3,5,"RU"],[0,3,"URR"],[2,3,"L"],[4,2,"UULD"],[4,3,"LU"]] },
+  { w: 6, h: 8, s: [[2,0,"LL"],[0,6,"DRR"],[2,3,"LUULDD"],[0,5,"RD"],[3,2,"L"],[5,1,"DLU"],[5,7,"ULDL"],[4,3,"L"],[3,6,"L"],[1,4,"RDR"],[4,5,"RUU"],[3,4,"R"],[3,1,"L"],[4,0,"L"]] },
+  { w: 8, h: 9, s: [[2,4,"RULU"],[6,1,"D"],[6,4,"L"],[7,4,"U"],[3,2,"URD"],[6,3,"LUU"],[4,5,"DRUR"],[3,7,"UL"],[2,5,"R"],[0,4,"U"],[4,8,"L"],[4,3,"D"],[1,2,"UR"],[1,5,"UU"]] },
+  { w: 6, h: 8, s: [[4,6,"DRU"],[3,1,"RU"],[1,6,"U"],[2,7,"RULU"],[3,2,"RR"],[2,4,"L"],[2,3,"LLU"],[1,2,"R"],[0,5,"U"],[0,7,"U"],[0,1,"RR"],[5,4,"L"],[5,5,"L"],[5,1,"U"],[2,0,"R"],[0,0,"R"],[4,3,"LDD"]] },
+  { w: 7, h: 9, s: [[0,8,"R"],[6,2,"DDD"],[6,7,"DLLUR"],[6,0,"D"],[0,3,"R"],[2,2,"D"],[1,4,"R"],[0,2,"UU"],[3,2,"UU"],[5,4,"ULD"],[1,6,"ULU"],[2,7,"RU"],[2,6,"URUU"],[0,7,"R"],[5,1,"LDR"],[3,8,"L"],[1,2,"UU"],[6,6,"L"],[5,5,"LD"],[2,0,"D"],[5,0,"L"]] },
+  { w: 8, h: 9, s: [[4,3,"UR"],[5,6,"URR"],[5,8,"U"],[5,1,"ULD"],[3,2,"D"],[4,5,"LLLL"],[7,3,"D"],[2,6,"D"],[2,1,"D"],[1,3,"R"],[3,4,"R"],[1,4,"R"],[3,8,"L"],[5,4,"U"],[3,0,"D"],[3,7,"U"],[0,3,"D"],[4,7,"U"],[6,4,"U"]] },
+  { w: 7, h: 9, s: [[0,6,"U"],[6,8,"L"],[1,8,"RUR"],[1,3,"UL"],[5,0,"LL"],[0,7,"RU"],[6,0,"DLL"],[1,1,"LURR"],[2,3,"DRDD"],[5,4,"L"],[3,8,"RURR"],[3,2,"DRU"],[3,1,"LD"],[6,6,"UU"],[2,6,"UL"],[6,3,"ULD"],[4,6,"RUL"],[1,4,"LU"]] },
+  { w: 7, h: 9, s: [[1,0,"R"],[1,7,"RDL"],[2,4,"DLL"],[0,3,"DRU"],[6,5,"L"],[4,6,"DL"],[3,2,"RDRD"],[0,8,"UU"],[4,4,"DLDLL"],[2,2,"DRD"],[2,1,"R"],[4,1,"RD"],[5,8,"RULUR"],[6,4,"UUUUL"],[3,0,"R"],[3,8,"R"],[0,1,"DRU"]] },
+  { w: 8, h: 10, s: [[6,3,"U"],[1,9,"RRR"],[2,7,"LLURU"],[5,7,"LUR"],[0,5,"URU"],[4,8,"LL"],[7,5,"U"],[2,5,"D"],[3,2,"LDR"],[6,1,"LULL"],[4,5,"LDD"],[1,8,"LD"],[6,0,"R"],[7,3,"UU"],[5,5,"URDD"],[3,1,"RDR"],[2,4,"RRUR"]] },
+  { w: 6, h: 8, s: [[4,0,"DRU"],[3,0,"D"],[1,5,"D"],[5,4,"L"],[0,6,"U"],[2,2,"DDLU"],[1,1,"DL"],[0,1,"U"],[5,2,"L"],[5,6,"DLU"],[0,4,"U"],[2,5,"D"],[4,3,"LU"],[2,7,"RU"],[0,7,"R"],[2,0,"D"],[3,4,"DRR"]] },
+  { w: 6, h: 8, s: [[1,7,"R"],[4,1,"RDL"],[4,0,"R"],[3,5,"RDL"],[2,0,"DRU"],[1,6,"URD"],[0,6,"U"],[3,2,"DD"],[5,3,"DLU"],[1,0,"DLU"],[2,2,"LLDD"],[5,5,"DDLL"],[1,4,"URD"]] },
+  { w: 7, h: 9, s: [[1,6,"RURR"],[0,7,"U"],[1,0,"LDDRR"],[5,5,"D"],[1,5,"URU"],[5,4,"RDD"],[1,3,"LDD"],[4,6,"DR"],[6,1,"L"],[3,0,"L"],[6,2,"D"],[3,8,"RRRU"],[5,2,"DLDLU"],[3,1,"LL"],[4,1,"DL"],[6,0,"LL"],[1,7,"RRU"],[1,8,"R"]] },
+  { w: 8, h: 9, s: [[5,7,"L"],[4,4,"DLUUL"],[2,5,"DRRRU"],[4,2,"R"],[5,1,"LURRR"],[3,7,"DL"],[7,8,"LU"],[2,7,"LDL"],[3,0,"LDLUL"],[5,3,"L"],[2,2,"RU"],[5,8,"L"]] },
+  { w: 7, h: 10, s: [[3,0,"R"],[3,1,"RD"],[6,5,"DDLULL"],[1,4,"DRR"],[0,9,"U"],[3,2,"DLDR"],[0,1,"D"],[5,0,"RDDLU"],[0,7,"URD"],[6,3,"LL"],[2,6,"DRRDR"],[2,8,"RDR"],[5,9,"RU"],[0,5,"UURUU"],[1,0,"R"],[1,9,"U"],[2,1,"D"],[6,4,"LDLU"]] },
+  { w: 8, h: 10, s: [[6,9,"LUUU"],[5,3,"DDR"],[0,0,"D"],[2,4,"U"],[2,7,"LL"],[7,3,"UUULD"],[3,5,"URDDD"],[7,8,"ULU"],[2,2,"UUR"],[1,0,"DDLD"],[3,9,"URD"],[1,3,"DLDRR"],[2,6,"LL"],[7,6,"UULUU"],[4,2,"DL"],[4,0,"D"],[5,0,"DD"],[3,1,"D"],[0,8,"DRRUL"]] },
+  { w: 8, h: 10, s: [[6,8,"L"],[5,9,"LUU"],[4,2,"URUL"],[5,3,"L"],[4,5,"UR"],[7,9,"U"],[7,1,"D"],[2,0,"R"],[0,6,"RU"],[5,5,"DRDRU"],[0,4,"D"],[0,9,"R"],[7,0,"L"],[1,2,"D"],[0,1,"DD"],[1,7,"LDR"],[6,1,"DD"],[2,6,"RR"],[0,0,"RDRRD"],[2,3,"RDDL"],[3,7,"DLDR"],[2,4,"L"],[7,3,"DLDR"]] },
+  { w: 8, h: 10, s: [[7,4,"DDLUULUL"],[1,1,"D"],[0,8,"U"],[1,0,"R"],[6,1,"LD"],[5,5,"DDLUUU"],[3,2,"RUUL"],[0,0,"D"],[2,3,"LLU"],[6,0,"L"],[7,2,"DLU"],[0,4,"DDRUURDD"],[1,9,"UR"],[1,7,"RRUUUU"],[7,0,"D"],[5,8,"LDRR"],[2,9,"RU"],[2,2,"UR"],[6,7,"RDD"]] },
+  { w: 8, h: 11, s: [[1,4,"D"],[6,3,"R"],[7,5,"ULDDLULD"],[4,1,"LUR"],[0,5,"DR"],[7,8,"UU"],[7,2,"UULDLU"],[3,10,"LULU"],[4,2,"RR"],[5,9,"ULUL"],[2,8,"ULL"],[1,2,"DRD"],[5,10,"L"],[2,1,"DRD"],[6,7,"D"],[7,9,"LDR"],[0,3,"D"],[0,1,"D"],[1,0,"R"],[4,9,"LU"],[0,8,"DDR"],[3,6,"LURURU"],[5,4,"U"]] },
+  { w: 8, h: 11, s: [[7,3,"D"],[6,5,"LU"],[3,1,"URDDDR"],[1,9,"R"],[6,0,"L"],[6,2,"LURRU"],[0,10,"R"],[4,10,"RUR"],[6,3,"D"],[0,7,"DD"],[7,9,"DL"],[3,3,"ULUU"],[0,2,"DRU"],[7,7,"LU"],[1,4,"D"],[3,8,"LL"],[2,10,"R"],[0,0,"D"],[6,8,"LUU"],[7,5,"D"],[1,6,"DRUUUU"],[1,0,"D"],[0,4,"DD"],[3,9,"RUUL"]] },
+  { w: 7, h: 9, s: [[6,7,"U"],[5,7,"L"],[0,8,"R"],[1,5,"LDD"],[3,6,"RR"],[6,5,"ULDLLL"],[5,3,"UU"],[2,1,"DLDLU"],[2,7,"D"],[3,1,"DRDD"],[2,3,"RD"],[6,3,"UUU"],[1,1,"LUR"],[1,7,"UR"],[5,8,"LLU"],[2,4,"LL"],[5,0,"LD"]] },
+  { w: 7, h: 9, s: [[3,7,"UR"],[1,6,"LUURUR"],[2,8,"LLURRU"],[0,0,"D"],[2,0,"RD"],[4,0,"RR"],[6,1,"LDRDDDD"],[3,5,"ULDL"],[5,6,"DRDLLU"],[1,0,"DRDL"],[5,5,"LURU"],[0,2,"D"],[4,3,"LURU"]] },
+  { w: 8, h: 10, s: [[4,3,"LUUURDD"],[7,1,"D"],[5,5,"DD"],[0,2,"DD"],[4,4,"LLU"],[0,9,"RU"],[5,8,"L"],[2,9,"RUL"],[6,0,"LDD"],[6,2,"DRDL"],[3,5,"RDDLU"],[2,7,"UU"],[7,5,"LDD"],[0,1,"RD"],[1,7,"U"],[0,5,"DDD"],[2,2,"UULL"],[1,5,"UU"],[4,9,"R"],[5,3,"D"],[7,6,"DDDLU"]] },
+  { w: 8, h: 10, s: [[5,5,"RRULUU"],[2,7,"DR"],[3,3,"RU"],[0,4,"DRUUU"],[2,1,"R"],[3,9,"RUU"],[6,7,"LD"],[3,7,"UURDRR"],[2,5,"DLD"],[2,2,"R"],[5,3,"UULUL"],[2,4,"RRR"]] },
+  { w: 8, h: 11, s: [[7,0,"LDLULL"],[7,9,"ULLU"],[5,3,"U"],[3,1,"R"],[3,2,"RDLDDDD"],[3,9,"DRRR"],[4,5,"RUL"],[1,1,"RDL"],[7,1,"DL"],[3,8,"LUUU"],[6,9,"LLUUUR"],[0,0,"D"],[2,9,"DLL"],[0,2,"DRDRU"],[0,6,"DDDRU"],[6,3,"RDLD"],[7,5,"DDLU"],[0,4,"DRDD"],[2,0,"L"]] },
+  { w: 8, h: 11, s: [[1,5,"RDLDDLUU"],[2,8,"DL"],[6,8,"ULD"],[1,2,"DL"],[3,1,"DRU"],[7,10,"LU"],[0,4,"R"],[0,10,"U"],[5,2,"U"],[5,9,"L"],[7,3,"UUULLLL"],[5,5,"RD"],[7,5,"ULULD"],[3,9,"URUUR"],[2,10,"L"],[5,10,"LL"],[0,2,"U"],[7,9,"U"],[1,0,"RDD"],[6,2,"U"],[3,6,"DL"],[2,3,"DRD"],[7,7,"U"],[3,3,"RDD"]] },
+  { w: 8, h: 11, s: [[5,5,"DL"],[4,7,"RD"],[0,5,"R"],[3,6,"UR"],[2,7,"R"],[5,2,"L"],[4,3,"L"],[1,4,"URURUR"],[3,4,"LDDLD"],[4,8,"LDR"],[6,5,"DD"],[6,3,"D"],[5,3,"DL"]] },
+  { w: 9, h: 11, s: [[1,8,"UL"],[1,6,"RDD"],[6,1,"RDLD"],[5,3,"U"],[7,5,"RULLL"],[2,5,"ULD"],[0,0,"R"],[7,3,"RUUULL"],[1,10,"RULLU"],[3,9,"DR"],[8,6,"DDLUULD"],[8,10,"U"],[0,2,"DRUURURR"],[3,5,"DDD"],[0,4,"DD"],[2,2,"RRDDLUL"],[7,9,"LULULUURD"],[6,10,"LULU"],[5,0,"DLL"]] },
+  { w: 9, h: 12, s: [[8,6,"DDLDRDL"],[7,1,"RULLLL"],[3,0,"DLLUR"],[4,9,"ULDD"],[3,11,"LLLUURDR"],[6,4,"RURU"],[7,2,"LD"],[3,2,"DRR"],[4,4,"RDDRU"],[1,5,"RU"],[5,2,"LURR"],[6,8,"URUURU"],[0,6,"RDDRD"],[0,2,"UU"],[2,2,"D"],[2,7,"URDRRD"],[0,8,"U"],[1,3,"U"],[3,4,"DRD"],[0,4,"R"],[6,10,"ULDDLU"],[7,11,"L"]] },
+  { w: 9, h: 12, s: [[3,6,"R"],[0,6,"DRDDRD"],[3,7,"R"],[3,8,"DRURU"],[2,5,"RUURR"],[6,9,"L"],[2,4,"LURURU"],[7,9,"UL"],[5,2,"LUU"],[4,10,"LDR"],[2,8,"UUL"],[7,6,"RULUULU"],[4,4,"D"],[5,11,"UR"],[7,7,"LULUURD"],[0,5,"R"]] },
+  { w: 8, h: 10, s: [[4,2,"LDD"],[5,0,"RRDD"],[5,9,"RR"],[0,8,"R"],[7,6,"DDL"],[1,7,"U"],[5,5,"DRD"],[7,3,"L"],[1,9,"RUU"],[2,0,"RDRU"],[7,5,"LUL"],[3,5,"RU"],[6,2,"LUR"],[0,5,"R"],[3,9,"RURULLD"],[2,3,"LD"],[0,7,"U"],[0,0,"DRU"],[2,6,"UU"],[5,3,"L"],[3,6,"R"],[2,2,"U"],[1,2,"LDD"]] },
+  { w: 8, h: 10, s: [[6,6,"LDR"],[7,0,"DLD"],[2,0,"D"],[4,7,"DR"],[3,0,"D"],[2,7,"RURUR"],[1,8,"R"],[3,8,"DRR"],[3,2,"LDDRU"],[0,6,"UUUUU"],[6,0,"LD"],[0,0,"RDD"],[4,3,"DRRD"],[6,3,"LULUU"],[7,5,"U"],[7,9,"LURUU"],[7,2,"D"],[2,9,"LLU"],[0,7,"RUR"],[1,3,"DDRR"]] },
+  { w: 9, h: 11, s: [[1,8,"RD"],[3,6,"LLU"],[3,10,"URD"],[7,1,"DRU"],[5,5,"URDDR"],[5,3,"URDR"],[5,10,"UUUU"],[2,4,"DRU"],[4,8,"UUU"],[4,4,"ULL"],[1,7,"LUUUURD"],[4,2,"URULL"],[3,8,"UL"],[6,10,"RR"],[8,8,"DLLUR"],[7,4,"DRDDLL"],[8,0,"L"],[6,1,"U"],[8,3,"D"],[1,9,"LDRR"],[2,1,"RDL"],[0,0,"RR"],[1,1,"DLU"]] },
+  { w: 9, h: 11, s: [[7,7,"UR"],[3,1,"RD"],[7,5,"ULUU"],[3,2,"LDLLD"],[1,1,"R"],[3,4,"UR"],[1,4,"RDRRU"],[7,2,"DRDD"],[3,8,"ULL"],[4,7,"ULL"],[5,1,"RR"],[4,10,"URUL"],[6,5,"DLUUUU"],[1,5,"DLU"],[5,7,"RD"]] },
+  { w: 9, h: 12, s: [[5,7,"RUL"],[2,0,"LDDD"],[7,0,"LLDL"],[4,0,"LDDLU"],[6,9,"UL"],[8,1,"D"],[3,7,"RUU"],[7,7,"DR"],[4,11,"RULLU"],[7,1,"LD"],[5,3,"ULDDLDD"],[3,8,"RDR"],[6,11,"UR"],[0,8,"U"],[0,4,"U"],[0,6,"URU"],[3,3,"LD"],[8,5,"DD"],[1,9,"RDLD"],[7,5,"D"],[8,3,"DL"],[1,7,"URU"],[2,8,"U"],[0,2,"UU"],[7,2,"D"],[5,5,"U"],[6,5,"UU"],[2,11,"R"],[7,11,"RUUL"],[0,11,"UU"]] },
+  { w: 9, h: 12, s: [[7,1,"DRUU"],[7,3,"LDRR"],[2,2,"LUR"],[6,1,"DLL"],[7,10,"ULUU"],[0,8,"U"],[8,5,"DD"],[5,7,"ULU"],[7,7,"DRDDD"],[4,1,"LD"],[2,6,"R"],[5,0,"D"],[3,11,"LULDL"],[0,5,"RUR"],[1,8,"RURD"],[5,3,"LLLL"],[7,11,"LULUU"],[7,5,"D"],[0,4,"UUUUR"],[6,6,"ULULL"],[3,9,"RUU"],[3,0,"L"],[0,6,"RD"],[0,10,"URR"],[2,5,"R"],[5,11,"LUL"]] },
+  { w: 9, h: 12, s: [[3,10,"DRR"],[4,4,"LL"],[3,2,"DR"],[8,5,"LD"],[3,0,"D"],[5,5,"LL"],[5,3,"U"],[5,8,"URRRU"],[3,8,"RUU"],[5,1,"UL"],[6,5,"DL"],[1,4,"LDR"],[7,4,"LL"],[4,2,"U"],[5,10,"ULD"],[3,6,"DLLL"],[1,6,"L"],[2,5,"D"]] },
+  { w: 9, h: 12, s: [[7,7,"RUL"],[6,8,"LU"],[4,0,"R"],[8,10,"L"],[1,7,"R"],[2,2,"RDDDR"],[5,1,"RU"],[6,3,"DR"],[5,6,"URRRUUL"],[1,9,"DLU"],[5,2,"R"],[1,4,"DL"],[3,6,"DRU"],[0,8,"R"],[8,9,"ULD"],[4,11,"LLLL"],[2,8,"R"],[0,1,"DRURUR"],[3,9,"DRRD"],[8,1,"DLU"],[2,4,"ULLD"],[7,11,"L"],[6,10,"UL"],[4,8,"D"],[6,7,"U"],[0,0,"R"],[8,0,"L"],[1,6,"RU"],[3,1,"RDDDRU"]] },
+  { w: 9, h: 12, s: [[6,8,"LURU"],[8,3,"U"],[2,10,"L"],[7,3,"UU"],[2,3,"DLDDD"],[8,11,"LULUL"],[0,1,"RDD"],[0,0,"RR"],[8,1,"ULLLLL"],[4,9,"LDRRDR"],[8,5,"ULLDLDLU"],[3,5,"LDDD"],[8,7,"ULU"],[2,9,"L"],[2,1,"DRRDLDRR"],[3,6,"DDRU"],[3,1,"RRRDDLU"],[8,10,"UULU"],[1,8,"LUUUUUU"],[0,9,"DDRRRR"]] },
+  { w: 10, h: 13, s: [[8,6,"RUUULDD"],[5,5,"DRDRRD"],[6,2,"LDDRDRU"],[4,8,"RDRR"],[3,4,"RU"],[1,5,"DL"],[3,12,"LU"],[8,0,"LLL"],[1,7,"DLU"],[3,7,"URDR"],[5,1,"R"],[6,8,"R"],[4,2,"LDL"],[5,12,"ULD"],[4,0,"D"],[3,11,"ULUUUU"],[1,9,"D"],[9,2,"LLDL"],[6,10,"L"],[7,1,"RRU"],[1,11,"DLUUU"],[2,5,"UL"],[3,5,"R"],[4,10,"ULU"]] },
+  { w: 9, h: 11, s: [[6,7,"LUULLUULD"],[6,0,"RR"],[3,10,"RRUULU"],[7,8,"RDDLLUR"],[8,7,"LULURULLL"],[1,2,"DLU"],[1,4,"DD"],[0,0,"D"],[2,0,"R"],[0,7,"U"],[4,6,"LLDRDDR"],[7,2,"DRU"],[4,0,"RDLLDLU"],[1,7,"DRDD"],[1,10,"ULU"],[8,4,"DD"],[6,1,"RR"],[1,0,"D"],[0,4,"D"],[5,3,"RULL"]] },
+  { w: 9, h: 11, s: [[8,9,"DLULUUU"],[4,1,"L"],[5,10,"U"],[4,0,"LL"],[1,6,"RRUUUUR"],[0,4,"R"],[4,4,"D"],[7,2,"DR"],[2,10,"RR"],[1,2,"RDLL"],[8,4,"LDR"],[6,1,"LUR"],[8,6,"D"],[7,0,"DRD"],[1,7,"R"],[2,1,"LULDD"],[7,7,"DR"],[3,7,"R"],[4,9,"URU"],[0,9,"RDL"],[5,4,"RDLDL"],[2,9,"RU"],[5,2,"RDLL"],[2,8,"LLUUU"],[1,5,"RU"]] },
+  { w: 9, h: 12, s: [[3,5,"URDRDRU"],[3,0,"RRDDR"],[5,11,"LUURRUURU"],[0,5,"R"],[2,1,"DRDRUUL"],[8,8,"UUULULLUR"],[0,0,"DR"],[1,0,"R"],[5,10,"RR"],[1,10,"DLUUUUU"],[3,10,"ULULD"],[2,11,"U"],[0,4,"R"],[8,10,"U"],[2,7,"LURU"],[6,1,"RRULL"],[7,9,"U"],[2,4,"ULULD"],[4,8,"L"],[7,11,"L"],[8,4,"ULUR"],[5,7,"LULD"]] },
+  { w: 9, h: 12, s: [[4,4,"UUR"],[6,7,"L"],[3,6,"URRDLDD"],[2,9,"L"],[4,1,"LULDDR"],[7,10,"L"],[5,10,"DRRR"],[1,10,"R"],[6,0,"RR"],[1,11,"L"],[2,3,"RDL"],[1,2,"UUL"],[6,9,"LUR"],[5,3,"DRUUR"],[3,8,"U"],[4,9,"LDRDLL"],[2,7,"D"],[6,1,"LUL"]] },
+  { w: 9, h: 13, s: [[3,3,"LDRD"],[2,5,"DDR"],[6,11,"UU"],[0,9,"DRU"],[4,11,"ULD"],[7,1,"RU"],[3,6,"RR"],[6,3,"DRR"],[7,11,"URDD"],[4,0,"DRURR"],[5,10,"U"],[4,2,"L"],[4,7,"RDLD"],[1,11,"LDR"],[5,2,"DL"],[3,12,"LUU"],[6,1,"D"],[8,5,"DDDDLUL"],[5,12,"U"],[1,3,"LDDRU"],[3,0,"DLL"],[8,2,"LDR"],[2,2,"LLUURR"],[0,7,"RUL"],[3,8,"DLULL"],[4,4,"DRU"],[6,7,"RUULD"]] },
+  { w: 10, h: 13, s: [[0,6,"DDDDDD"],[8,10,"URDD"],[6,7,"LU"],[5,5,"ULUR"],[4,1,"RULLLL"],[1,2,"RD"],[3,11,"LDRRRR"],[6,11,"LL"],[6,9,"RURR"],[9,4,"UUUU"],[8,7,"L"],[9,6,"ULUUL"],[0,0,"D"],[3,7,"LL"],[7,1,"LDDDDDRUU"],[2,8,"DDRRRUULDL"],[1,1,"RR"],[7,10,"L"],[8,12,"LUR"],[1,8,"DDDD"],[6,0,"RRDDL"],[5,2,"LLDD"],[0,2,"D"],[1,3,"DLDRDR"],[2,4,"DRDRU"]] },
+  { w: 10, h: 13, s: [[8,1,"LLDDLU"],[2,6,"RRUR"],[9,12,"LLLL"],[5,4,"LUL"],[5,6,"RDLLLDL"],[1,4,"LUUUURD"],[1,7,"R"],[2,12,"LLU"],[5,1,"LL"],[9,7,"ULL"],[5,8,"LDLDL"],[0,8,"RD"],[9,10,"UULDD"],[8,11,"LULDLLU"],[0,5,"RDLD"],[8,3,"RU"],[4,12,"LULL"],[7,7,"R"],[2,1,"DLD"],[1,10,"LU"],[4,2,"L"],[9,5,"ULLLDRR"],[8,2,"L"],[3,5,"LUR"],[3,0,"RRRRRRD"],[5,10,"URUR"]] },
+  { w: 10, h: 13, s: [[1,0,"RDL"],[1,3,"ULUU"],[2,6,"U"],[9,12,"UUU"],[2,12,"RUL"],[7,2,"UULL"],[2,10,"ULDDL"],[8,9,"LDD"],[3,6,"URRRU"],[8,1,"DDRUU"],[5,9,"U"],[0,4,"RDL"],[7,4,"UL"],[1,8,"R"],[4,6,"DRURD"],[5,3,"DLUU"],[3,3,"LURURUL"],[5,1,"DRU"],[3,10,"URU"],[9,6,"DD"],[4,12,"R"],[9,4,"DLU"],[0,12,"R"],[8,6,"DD"],[5,10,"RUURUUU"],[0,7,"URD"],[2,4,"R"],[9,0,"L"],[3,8,"UL"],[0,10,"UU"],[5,11,"RDRRUU"]] },
+  { w: 10, h: 13, s: [[0,6,"UU"],[4,12,"U"],[4,5,"ULD"],[1,12,"RUL"],[3,0,"RR"],[0,3,"URDDRDL"],[1,0,"R"],[0,11,"UU"],[7,8,"DDLDLD"],[6,3,"ULDLUU"],[4,9,"UUULLLD"],[1,10,"R"],[1,1,"RR"],[5,1,"R"],[6,0,"RDRDDDDDLU"],[3,9,"LL"],[8,7,"LLUUUL"],[3,11,"URRURULUUU"],[0,8,"U"],[0,0,"D"],[8,0,"RDDDDDDD"],[2,7,"RDLL"],[6,12,"RU"],[2,3,"URD"],[8,9,"DRDDLU"],[9,8,"L"]] },
+  { w: 10, h: 14, s: [[7,8,"DLDDLUU"],[1,10,"R"],[0,5,"R"],[2,1,"L"],[8,13,"L"],[5,12,"L"],[1,8,"LDDD"],[8,5,"URU"],[4,2,"DD"],[6,1,"DRDDDDR"],[0,4,"R"],[8,10,"U"],[1,3,"R"],[3,3,"DLDDLL"],[6,3,"DLUUULULL"],[8,3,"URUULLDR"],[8,8,"URDDD"],[9,5,"D"],[3,1,"D"],[2,7,"DDL"],[3,12,"DRRRURUU"],[1,11,"RDL"],[1,2,"R"],[3,9,"DDRUU"],[1,0,"LDDD"],[0,12,"DRR"],[0,7,"R"],[9,12,"LUR"]] },
+  { w: 9, h: 12, s: [[4,10,"LUURD"],[8,10,"ULULULUU"],[8,6,"UUUU"],[0,8,"DRDLD"],[0,7,"R"],[2,10,"UUL"],[1,1,"R"],[0,0,"R"],[7,2,"URULL"],[2,0,"RR"],[7,3,"LLULDDDL"],[6,2,"ULU"],[2,5,"LLUU"],[2,2,"RUR"],[1,11,"RRRR"],[3,4,"LUR"],[7,11,"LULUR"],[8,8,"ULULURULL"],[0,1,"DRDD"],[1,6,"R"],[4,7,"ULDL"]] },
+  { w: 9, h: 12, s: [[7,10,"LLLD"],[5,1,"RR"],[7,4,"LUUL"],[1,4,"LDDDD"],[8,11,"L"],[0,0,"DRUR"],[2,8,"LUR"],[3,11,"L"],[1,11,"L"],[2,1,"RR"],[0,3,"URD"],[4,5,"DRDRR"],[7,5,"LLUULULL"],[3,10,"L"],[3,0,"RR"],[4,9,"RULU"],[2,5,"DLU"],[4,4,"LU"],[3,8,"DLLL"],[2,3,"D"],[8,9,"L"],[6,6,"RRDDLLD"],[3,5,"DD"],[6,11,"L"],[6,0,"RRDDLDRDD"],[0,10,"R"]] },
+  { w: 10, h: 13, s: [[0,6,"DDRUURDDD"],[3,1,"RR"],[1,9,"L"],[1,12,"RUURD"],[5,10,"DLUULUUU"],[5,8,"D"],[3,2,"RDL"],[6,12,"LLL"],[0,10,"RD"],[9,12,"LLULU"],[0,11,"D"],[1,0,"RR"],[8,11,"ULUL"],[9,0,"D"],[9,7,"UULL"],[8,7,"ULLLDLU"],[8,1,"DRDLDR"],[9,10,"UULD"],[2,5,"RULULLU"],[7,4,"ULURULU"],[4,4,"DRR"],[8,0,"L"],[4,0,"R"],[0,5,"RUL"],[5,2,"DDR"],[1,2,"RULLU"],[7,8,"ULD"]] },
+  { w: 10, h: 13, s: [[3,4,"RDL"],[4,12,"RURU"],[5,6,"DLU"],[5,3,"D"],[4,10,"D"],[5,5,"RURR"],[4,2,"RU"],[6,3,"U"],[2,3,"DL"],[2,5,"DD"],[6,1,"RDDRU"],[3,3,"R"],[7,7,"LURUR"],[4,0,"R"],[4,8,"DL"],[8,8,"DD"],[9,5,"DLDR"],[3,10,"D"],[2,2,"RUR"],[1,9,"D"],[6,9,"UL"],[0,6,"URD"],[3,6,"DD"],[1,2,"D"],[1,7,"DRD"],[5,10,"U"],[7,10,"D"],[2,10,"D"]] },
+  { w: 10, h: 13, s: [[2,11,"R"],[9,2,"L"],[2,0,"DDR"],[2,8,"U"],[3,4,"ULDDDLDD"],[8,10,"RU"],[3,8,"URD"],[9,1,"LL"],[7,2,"LUURRR"],[0,0,"R"],[7,9,"RURULUULD"],[3,0,"R"],[0,10,"UUU"],[0,1,"RD"],[6,6,"LULLDR"],[0,12,"R"],[2,12,"R"],[7,4,"ULDLUUUU"],[4,4,"UU"],[8,4,"UR"],[9,12,"U"],[5,7,"RDRU"],[8,12,"L"],[0,6,"UU"],[3,10,"URRU"],[3,1,"R"],[6,12,"LL"],[8,11,"LULU"],[9,6,"UU"],[4,11,"RUL"],[0,2,"DRDD"],[1,11,"URUL"]] },
+  { w: 10, h: 14, s: [[0,0,"D"],[8,10,"DLDR"],[9,4,"DLDRD"],[0,12,"URDD"],[9,2,"LDDLDDLLD"],[1,1,"RDR"],[4,0,"RDRURR"],[6,9,"RULU"],[6,13,"RRRU"],[1,9,"RUU"],[2,0,"R"],[5,11,"URDD"],[1,8,"U"],[6,2,"RU"],[9,9,"LUR"],[7,3,"LDD"],[4,13,"RULLLU"],[8,1,"RU"],[1,2,"DLU"],[3,10,"RDL"],[8,7,"L"],[1,10,"R"],[5,8,"DLLURULUL"],[9,10,"D"],[2,5,"LLURRU"],[2,13,"R"],[1,6,"LDDDD"],[4,4,"ULDD"],[3,1,"RDRDDDLD"]] },
+  { w: 10, h: 14, s: [[2,9,"D"],[3,6,"DLU"],[3,8,"DR"],[7,6,"DLLLDRDR"],[5,2,"DRDRU"],[4,1,"RUL"],[3,4,"LURU"],[0,6,"DRDR"],[3,10,"DRURR"],[4,6,"RRUR"],[6,8,"RRURULU"],[4,2,"DDDL"],[7,10,"U"],[5,4,"D"],[1,6,"UR"],[4,12,"DRUUR"]] },
+  { w: 10, h: 14, s: [[7,12,"RDRU"],[8,10,"LUL"],[6,2,"LDR"],[2,1,"UL"],[4,1,"D"],[9,0,"D"],[3,7,"DLU"],[0,13,"U"],[8,1,"LDRDL"],[9,4,"L"],[6,8,"R"],[1,10,"URD"],[9,7,"LDDRDD"],[3,1,"DLDDD"],[3,12,"DRRRR"],[3,9,"RRULUUULUU"],[1,13,"R"],[7,7,"LURRR"],[1,12,"ULUUURU"],[5,7,"UURURDRR"],[3,10,"DLD"],[4,3,"DR"],[0,1,"U"],[4,10,"DDRRURR"],[9,2,"D"],[6,10,"LD"],[0,7,"UUURDDRR"],[6,1,"LURRR"],[1,1,"DLDR"]] },
+  { w: 11, h: 14, s: [[9,12,"URDD"],[1,13,"LUUUU"],[0,2,"UURR"],[4,11,"LURURRDL"],[0,8,"R"],[1,6,"R"],[9,8,"RD"],[1,7,"R"],[7,13,"ULDLUL"],[10,2,"LUL"],[2,10,"LU"],[10,1,"ULLLLLDLU"],[6,7,"R"],[7,3,"LDLDRDRUURD"],[2,11,"LD"],[2,5,"RDRRD"],[9,9,"LDDDDR"],[7,10,"U"],[4,13,"LULD"],[3,2,"D"],[5,3,"LURRUR"],[0,5,"R"],[10,10,"L"],[4,5,"ULLU"],[5,8,"R"],[7,11,"LL"],[3,7,"RD"],[0,3,"RDL"],[2,8,"RDL"],[7,8,"RURRUUULDDL"],[10,3,"LLUL"],[3,0,"DLDLU"]] },
+  { w: 11, h: 15, s: [[2,6,"RDDRDRDDLU"],[8,3,"DLDD"],[1,5,"R"],[3,4,"D"],[4,12,"RDDR"],[9,6,"UU"],[8,5,"DDD"],[2,12,"R"],[4,6,"RURD"],[7,10,"DDR"],[4,13,"L"],[8,10,"DRUURUULD"],[4,7,"RDRDDDDDR"],[1,4,"RU"],[6,7,"RDDR"],[4,2,"DL"],[4,5,"URR"],[1,8,"DLUU"],[3,9,"DLUUUL"],[5,2,"DRU"],[4,1,"RU"],[6,1,"RDD"],[3,1,"D"],[1,10,"DRR"]] },
+  { w: 10, h: 13, s: [[9,6,"L"],[8,4,"L"],[2,6,"RULL"],[8,1,"L"],[8,12,"UU"],[9,10,"ULLLULDLD"],[1,1,"LURRRRR"],[6,1,"URRRD"],[7,8,"RRU"],[9,12,"U"],[6,7,"LULURU"],[3,12,"LLLUURDRUU"],[1,3,"R"],[7,12,"LLLULUU"],[1,7,"R"],[3,2,"R"],[8,5,"L"],[2,4,"LLD"],[8,3,"LU"],[3,3,"RDL"],[3,7,"RDLLL"],[6,11,"LURR"],[0,2,"RRURRR"],[0,6,"R"],[6,4,"UULD"],[1,9,"LUU"],[9,2,"L"],[8,7,"LULU"]] },
+  { w: 10, h: 13, s: [[9,2,"LULD"],[7,4,"LLLDL"],[3,4,"UR"],[8,11,"R"],[6,1,"URRRD"],[6,5,"RRRDDDDD"],[1,4,"UR"],[8,10,"LDLD"],[8,8,"LL"],[8,3,"L"],[5,8,"LU"],[0,6,"URDRUU"],[5,1,"ULLLLLD"],[4,9,"LU"],[5,12,"U"],[9,4,"L"],[2,7,"RURRU"],[0,2,"RUR"],[7,12,"RR"],[0,12,"U"],[0,9,"UUR"],[6,10,"UL"],[3,2,"L"],[5,10,"LL"],[8,9,"L"],[3,11,"R"],[0,10,"R"],[1,11,"RUULUR"],[6,3,"L"],[6,2,"LL"],[1,12,"RRR"],[6,6,"RR"],[3,1,"R"],[8,7,"LLL"]] },
+  { w: 10, h: 14, s: [[2,5,"URDRUUULD"],[6,8,"RDDLUL"],[3,12,"DRRURD"],[8,3,"DRUU"],[8,5,"DLULDDLUU"],[8,7,"DR"],[9,9,"LD"],[9,10,"DDDLLURULLL"],[1,4,"ULURUL"],[3,1,"RUR"],[9,0,"D"],[7,4,"LLUUURU"],[2,3,"UU"],[4,6,"LLDDRURDD"],[7,2,"LDR"],[1,10,"ULDDD"],[9,5,"DD"],[0,0,"R"],[1,8,"U"],[0,8,"UUR"],[0,13,"RRUULD"],[1,5,"LU"],[2,0,"R"],[8,0,"LDRD"],[2,10,"URDDRUR"]] },
+  { w: 11, h: 14, s: [[0,5,"U"],[9,4,"L"],[5,8,"RDDLLUR"],[5,6,"R"],[3,9,"DDRD"],[9,7,"RDLD"],[4,7,"R"],[8,3,"RULULLLL"],[3,2,"DLL"],[6,7,"RURU"],[2,1,"R"],[8,10,"U"],[2,9,"ULD"],[10,5,"DLU"],[7,5,"ULL"],[0,8,"UU"],[6,5,"LLUUR"],[1,7,"RRDR"],[2,2,"L"],[1,4,"RR"],[7,10,"UURU"],[1,6,"URD"],[5,12,"RUR"],[6,3,"RULLL"],[3,5,"DR"]] },
+  { w: 11, h: 14, s: [[8,2,"LURRURD"],[0,5,"RDL"],[0,7,"R"],[2,11,"UL"],[6,3,"RDDD"],[2,13,"URD"],[3,11,"URDDD"],[1,8,"RDLLD"],[2,1,"ULL"],[8,5,"RRD"],[3,9,"RRDDDRDL"],[7,13,"U"],[3,8,"ULUU"],[0,12,"D"],[10,7,"DDLD"],[10,10,"DDDLL"],[8,3,"DRR"],[3,6,"URU"],[8,0,"L"],[2,2,"LULDDRDL"],[8,12,"R"],[4,1,"LURRR"],[8,6,"RDLLDD"],[10,2,"L"],[4,7,"URURU"],[6,8,"DDRRUUR"],[10,3,"L"],[1,12,"UL"],[5,4,"UUURD"],[6,11,"RRR"],[4,3,"ULDLDR"],[4,8,"RURU"]] },
+  { w: 11, h: 14, s: [[10,1,"D"],[9,11,"URU"],[6,7,"LDLDLDDRDL"],[5,0,"LLLLLDDD"],[10,4,"U"],[8,10,"LUUU"],[0,6,"DRDLDDDRUUR"],[3,4,"L"],[6,13,"UUUUU"],[0,4,"RUUU"],[6,4,"DRRUR"],[9,1,"LLUR"],[5,13,"U"],[6,3,"RD"],[5,4,"ULD"],[9,9,"URULLULLLU"],[4,13,"LLLLURRUU"],[2,3,"RUULD"],[7,2,"LUU"],[10,0,"L"],[8,11,"DDL"],[1,5,"RDL"],[7,11,"D"],[5,11,"UL"],[10,12,"U"],[5,2,"ULD"],[9,2,"LDR"],[9,13,"U"],[9,5,"DRU"],[4,5,"LDDDLU"]] },
+  { w: 11, h: 15, s: [[5,2,"LDRRDDRD"],[6,12,"DRDLL"],[6,6,"DRDDLULL"],[3,5,"L"],[3,13,"U"],[4,0,"RD"],[4,5,"DLLDDRDLL"],[4,12,"DRUURURDD"],[0,9,"U"],[3,7,"RRU"],[3,10,"DRUURD"],[3,14,"R"],[8,8,"RDRUUUULL"],[7,4,"U"],[1,6,"ULDD"],[8,6,"DRU"],[3,2,"DDRRD"],[1,8,"U"],[3,0,"DR"],[6,0,"RDDLU"]] },
+  { w: 11, h: 15, s: [[1,0,"RRDRDRU"],[3,2,"LDRRDRURD"],[6,13,"LD"],[7,1,"DLUULL"],[0,2,"D"],[4,13,"DLLLL"],[2,1,"LD"],[10,14,"L"],[0,0,"D"],[0,6,"DR"],[8,3,"LDDDD"],[8,14,"LL"],[10,3,"L"],[2,10,"R"],[8,0,"RRDD"],[6,10,"RDLDLU"],[0,13,"URDRRUULD"],[4,10,"RULURUL"],[9,1,"L"],[9,4,"DDDLUUU"],[0,11,"R"],[0,9,"URRRDL"],[9,13,"L"],[3,4,"LDRRRDRU"],[4,11,"D"],[0,10,"RU"],[6,7,"DRRRD"],[6,9,"RRDRDLDLD"],[9,12,"RUUUUUUU"],[9,2,"L"],[1,3,"DLDRDRDRUR"]] },
+  { w: 11, h: 15, s: [[5,2,"URRULL"],[10,12,"U"],[3,13,"LURULLUL"],[1,5,"RD"],[9,2,"DLL"],[3,5,"RURRDDR"],[5,11,"LURUULDL"],[9,13,"ULULU"],[0,14,"R"],[8,14,"LLU"],[4,6,"DRUU"],[0,13,"RU"],[9,0,"L"],[2,14,"RR"],[0,4,"R"],[10,14,"U"],[8,13,"L"],[3,6,"DLLLUR"],[6,10,"URURUL"],[8,6,"RD"],[10,10,"UULD"],[7,12,"LU"],[9,11,"ULU"],[4,12,"DRD"],[0,12,"U"],[6,8,"U"],[10,7,"U"],[2,9,"DR"],[10,3,"UUU"],[4,1,"DLLUURD"],[1,1,"ULD"],[2,8,"R"],[8,1,"DLLDLLLDL"],[7,5,"U"],[0,8,"RDL"],[2,3,"LULD"],[10,5,"ULDLU"]] },
+  { w: 11, h: 15, s: [[5,2,"LURU"],[6,3,"LLD"],[3,7,"DRUURDRRDD"],[6,6,"RURDRDLD"],[6,8,"LDRDLL"],[10,4,"UULDL"],[6,11,"LDLDL"],[2,13,"DLLUR"],[6,1,"DRRULU"],[2,9,"LLDRDRDL"],[4,9,"LDL"],[0,11,"D"],[5,4,"RDLLLDL"],[10,1,"U"],[6,12,"DLDLL"],[7,3,"DRRDR"],[8,0,"RD"],[0,6,"D"],[2,7,"D"],[7,11,"URURURUU"],[1,6,"DDL"],[4,11,"LD"],[3,3,"DLDL"]] },
+  { w: 11, h: 14, s: [[0,9,"UURDDDRD"],[8,11,"RDLDLU"],[3,4,"RDLDRRU"],[5,12,"RDLLLLLL"],[0,11,"U"],[8,5,"LURRUULULDD"],[0,2,"DDR"],[1,0,"RDL"],[7,7,"RURRDD"],[2,12,"RU"],[7,6,"LUULUULDL"],[0,12,"RU"],[9,1,"URDDDD"],[3,0,"RDLDLDD"],[10,5,"L"],[2,7,"RDRU"],[9,10,"LUURU"],[3,10,"URDDRRUU"],[0,0,"D"],[2,9,"U"],[9,13,"RUUU"],[5,1,"URRR"],[5,10,"UUUR"],[10,9,"L"],[1,2,"D"],[0,5,"DR"],[6,8,"RDDD"],[2,6,"UL"]] },
+  { w: 11, h: 14, s: [[9,2,"L"],[10,13,"U"],[6,3,"URDDRURR"],[7,5,"LU"],[0,0,"RDL"],[9,12,"LU"],[9,0,"LDR"],[0,3,"DD"],[9,11,"RUUU"],[3,0,"DLU"],[10,4,"LDL"],[6,8,"L"],[3,8,"DL"],[2,12,"LULUUU"],[10,1,"D"],[10,6,"L"],[7,12,"LLUURRDL"],[7,0,"L"],[5,3,"DDLL"],[0,2,"RDDRU"],[6,13,"RRR"],[9,9,"LDR"],[9,8,"LLULLUL"],[2,2,"RRDDLU"],[2,5,"LDLDR"],[7,9,"LLLUUL"],[8,7,"RR"],[8,6,"LL"],[3,6,"LDD"],[5,1,"LUR"],[1,8,"DDRDRURDDL"],[0,12,"DRRRRR"],[7,1,"L"]] },
+  { w: 11, h: 15, s: [[2,7,"R"],[3,3,"ULURURDR"],[10,8,"L"],[1,8,"LDRDLDD"],[6,13,"DRRURDR"],[10,13,"U"],[10,11,"UULDD"],[10,0,"L"],[4,7,"UURRURD"],[6,0,"L"],[5,14,"ULD"],[9,2,"DLD"],[0,13,"DRRUULU"],[6,7,"LDRD"],[2,0,"LLDRDL"],[8,0,"LD"],[1,3,"RDLLDDDRUURD"],[3,6,"UURRUR"],[4,3,"URRU"],[7,11,"UURUL"],[3,9,"URDRDRDDLU"],[8,5,"D"],[9,12,"LUU"],[9,6,"DLLULL"],[9,1,"LDLD"],[10,1,"D"],[9,4,"D"],[4,11,"ULLDRDDD"],[10,6,"UUU"]] },
+  { w: 11, h: 15, s: [[0,14,"R"],[2,11,"URUURD"],[6,10,"DLLLDRDR"],[5,1,"RR"],[2,1,"RU"],[8,1,"URR"],[7,13,"LUL"],[4,10,"RUU"],[4,14,"R"],[4,4,"ULLDR"],[6,14,"R"],[8,14,"URU"],[8,10,"LDDRU"],[2,14,"RULULD"],[7,6,"ULULURURDD"],[6,0,"R"],[4,5,"R"],[3,6,"R"],[4,0,"R"],[9,2,"U"],[1,0,"R"],[5,6,"RDLL"],[8,4,"UU"],[9,14,"R"],[3,2,"LLU"],[7,9,"ULD"]] },
+  { w: 11, h: 15, s: [[0,0,"RDDLU"],[1,12,"LDDR"],[6,14,"LLLL"],[8,10,"URRU"],[9,1,"U"],[9,12,"LLUUULDD"],[9,4,"RDDDLUU"],[7,8,"LUURURU"],[7,4,"ULUULLLDD"],[9,8,"LUU"],[10,12,"UULDL"],[2,3,"LDDRURD"],[3,11,"LUUURDD"],[6,12,"LULUUUUUU"],[7,13,"LLLULL"],[3,13,"LL"],[5,8,"UUUUUULDD"],[8,3,"URDRUUU"],[7,2,"URU"],[0,3,"DDDDRURDRU"],[10,14,"ULDLL"],[2,2,"UURRRRR"],[0,8,"DDDRUUU"]] },
+  { w: 11, h: 15, s: [[8,3,"LDLUUU"],[8,14,"L"],[3,0,"RDRU"],[10,2,"LDD"],[8,4,"DLDLU"],[0,14,"U"],[3,7,"URRUUULUR"],[5,9,"RDRDDR"],[10,4,"DLDLD"],[0,10,"RULUR"],[9,0,"RDL"],[2,7,"ULD"],[9,9,"LULD"],[7,7,"LLLDLDDDRUU"],[1,13,"URUUUU"],[0,12,"UR"],[5,8,"R"],[5,14,"RURR"],[6,0,"RRDL"],[10,14,"L"],[0,7,"UUUUUU"],[1,1,"RULL"],[3,14,"RUR"],[8,2,"L"],[4,12,"LDL"],[10,10,"UULURU"],[10,13,"UU"],[5,11,"RDL"],[1,4,"DRUUURU"],[1,14,"R"],[9,13,"UULUR"]] },
+  { w: 11, h: 15, s: [[2,8,"R"],[9,0,"LDL"],[10,14,"LLL"],[0,6,"R"],[1,2,"RUL"],[9,8,"RUULULDLULD"],[3,5,"DLU"],[1,7,"R"],[1,14,"R"],[4,6,"RDRRDL"],[1,10,"LDRDD"],[1,5,"UU"],[1,0,"RRDRDL"],[7,9,"RUUR"],[5,13,"LDLUU"],[2,9,"R"],[7,0,"LDDRRRU"],[10,13,"LLURRULUURD"],[4,9,"RRDLLDDRU"],[0,13,"U"],[6,3,"DLDLU"],[6,11,"DRDLDL"],[2,13,"U"],[3,7,"RDR"],[0,3,"UUU"],[10,5,"ULURUUU"],[0,9,"RULU"],[4,0,"RDDDL"]] },
+  { w: 12, h: 15, s: [[4,12,"U"],[2,10,"LLDD"],[0,0,"DDDRDRDRU"],[0,8,"DR"],[11,14,"U"],[4,1,"UR"],[2,0,"RDL"],[5,13,"U"],[11,8,"UULU"],[10,13,"LUR"],[8,11,"LDDDLL"],[6,7,"RU"],[5,9,"UUUR"],[4,7,"UUU"],[4,8,"LUULLULU"],[1,12,"DLDRRRULUR"],[5,11,"ULLDLL"],[9,3,"RDLDLU"],[6,9,"URDRR"],[1,1,"DRDRU"],[11,10,"ULUULULDDR"],[7,10,"LD"],[6,13,"U"],[8,2,"RULULLDL"],[7,4,"DLUU"],[8,12,"DDRR"],[11,12,"ULULD"],[4,9,"LLUU"],[11,5,"UUULURULL"],[5,4,"UULD"],[4,14,"U"],[0,7,"RD"]] },
+  { w: 12, h: 16, s: [[0,4,"R"],[11,5,"U"],[11,9,"U"],[0,5,"R"],[10,11,"UU"],[9,11,"U"],[10,6,"LDL"],[10,8,"URU"],[8,6,"LURRULULD"],[2,0,"RDRRDDDDL"],[7,7,"LLURUUUU"],[8,1,"RULL"],[5,9,"ULDDDDL"],[1,11,"LDDRDRRULUL"],[4,15,"U"],[7,13,"URU"],[4,0,"RR"],[0,1,"DD"],[0,7,"DRDDLU"],[0,14,"DRRR"],[11,15,"U"],[7,2,"R"],[10,5,"UU"],[6,8,"DDLD"],[3,11,"LURUUU"],[1,3,"RDRUURDD"],[6,1,"R"],[0,0,"R"],[10,15,"LLURUUR"],[6,13,"DD"],[7,15,"U"],[8,10,"ULDDLDLDL"],[4,7,"ULULDLDRDD"],[5,15,"U"],[9,3,"URUURDDD"],[1,1,"DRU"],[10,14,"URUUU"],[9,9,"ULL"]] },
+  { w: 12, h: 16, s: [[4,2,"DLLLUU"],[7,15,"L"],[1,15,"LURULUUUUU"],[10,13,"RULURU"],[2,0,"LLDDD"],[8,0,"LLLDLLDLU"],[5,15,"UL"],[10,0,"LDDLULDDL"],[10,15,"URD"],[11,4,"DDDLULLDD"],[3,10,"DRDL"],[9,14,"ULLLUUL"],[5,12,"DLL"],[7,12,"RRULL"],[1,6,"U"],[3,9,"LUUURUURRUURU"],[9,9,"LDRR"],[3,14,"LDRR"],[2,5,"ULLDDDRDDDDD"],[11,9,"L"],[9,3,"D"],[9,15,"LULL"],[4,0,"L"],[10,8,"LU"],[6,4,"RRDRRUURUUU"]] },
+  { w: 11, h: 15, s: [[0,2,"UU"],[3,14,"L"],[10,12,"U"],[7,9,"DD"],[4,1,"DLLD"],[3,8,"DRURRU"],[7,14,"LLL"],[4,13,"L"],[3,3,"R"],[8,1,"RURDDDDD"],[0,12,"UURURU"],[2,13,"LUURURDRUR"],[5,9,"RDDLDLLL"],[10,10,"U"],[8,8,"UR"],[6,0,"RR"],[4,7,"RUULDLULLLUU"],[0,8,"RUL"],[1,4,"RR"],[6,6,"U"],[1,0,"R"],[1,2,"D"],[0,6,"RRDR"],[3,0,"DLL"],[5,0,"D"],[5,2,"DRUU"],[9,4,"UUL"],[8,10,"U"],[9,14,"LULUL"],[9,11,"U"],[8,4,"ULUU"],[4,4,"RRRDDDD"],[10,14,"ULULU"],[8,6,"URDRDDLD"],[1,14,"LU"],[6,13,"L"]] },
+  { w: 11, h: 15, s: [[2,1,"RURD"],[4,3,"LD"],[1,11,"DDRDRUUURD"],[5,0,"RRDDLULDDRR"],[8,5,"RUULUUU"],[4,13,"DRRRRRRUU"],[0,0,"DR"],[1,8,"LDRDRDD"],[10,10,"D"],[5,7,"LLDRDDRDDD"],[10,0,"L"],[1,0,"R"],[10,3,"DDD"],[0,2,"D"],[4,4,"RRRR"],[1,14,"LUUUU"],[10,8,"DLDDDDLUUUUU"],[0,5,"RUL"],[2,3,"DDRDRURDRURD"],[3,2,"R"],[10,1,"D"],[6,10,"DDDRUUUUUURU"],[1,2,"D"],[1,7,"RDDRD"],[2,6,"LLD"],[9,6,"DR"],[9,1,"D"]] },
+  { w: 12, h: 15, s: [[5,9,"ULLLDDDL"],[8,13,"URD"],[7,12,"URR"],[4,5,"DRDLLLUUL"],[0,0,"D"],[3,1,"RDL"],[0,9,"D"],[0,11,"DRDRU"],[10,11,"RUULDLLLU"],[1,10,"U"],[2,0,"L"],[8,9,"RURRUUU"],[0,8,"RUL"],[0,5,"DR"],[7,6,"LDRDRURR"],[11,4,"L"],[8,4,"RURULLUU"],[0,4,"RUU"],[10,6,"LL"],[6,5,"LULULLU"],[11,3,"U"],[4,12,"URDRD"],[1,1,"R"],[10,5,"L"],[6,9,"U"],[9,14,"RRULUR"],[8,5,"LULUUULDD"],[2,4,"RDD"],[7,0,"LLLL"],[0,2,"D"],[4,14,"URDRRU"],[0,13,"DRRRUUU"],[10,0,"LDRR"],[6,11,"ULLULD"]] },
+  { w: 12, h: 15, s: [[3,12,"ULD"],[6,9,"RURURR"],[6,0,"L"],[10,8,"L"],[3,8,"LLU"],[7,10,"RD"],[4,13,"U"],[8,3,"RRDD"],[6,12,"DDRURURU"],[6,1,"LD"],[1,4,"URU"],[1,10,"U"],[10,6,"LUULLUUL"],[3,7,"LU"],[4,11,"ULLU"],[9,10,"RD"],[6,3,"DLULULURU"],[7,0,"DR"],[9,9,"L"],[5,12,"UR"],[8,2,"R"],[5,10,"R"],[4,14,"RU"],[11,7,"U"],[3,9,"RR"],[6,8,"LL"],[4,7,"ULURU"],[7,11,"D"],[0,7,"D"],[5,6,"URRRDLDLU"],[1,6,"URURU"]] },
+  { w: 12, h: 16, s: [[3,8,"DRRRULLUUURRR"],[0,7,"UUURUUUR"],[7,12,"UR"],[3,10,"R"],[0,15,"URRULU"],[10,3,"DLU"],[10,8,"DDDLDLDLLUUL"],[11,2,"DD"],[0,9,"URUUURDDDDL"],[10,12,"DRUUUUU"],[3,11,"RDDDDRRULUU"],[9,0,"LDDDDLU"],[6,7,"LURR"],[1,10,"RDL"],[3,14,"DLL"],[6,1,"LDRDD"],[2,12,"RD"],[10,6,"RULLL"],[11,0,"L"],[10,1,"DLU"],[9,8,"DLDR"],[5,10,"RRUUU"],[7,2,"UULL"],[0,3,"UUURRRRDLDL"],[4,2,"DRDLLULD"],[0,13,"UUU"],[10,7,"LULDD"],[10,15,"RULLU"],[7,15,"URDR"]] },
+  { w: 12, h: 16, s: [[3,3,"DLU"],[11,5,"LDR"],[5,6,"DRRD"],[1,8,"RUULLUUURULU"],[11,10,"UU"],[0,11,"R"],[4,3,"RRURULURRDRR"],[1,1,"RULL"],[9,15,"U"],[7,5,"LD"],[3,7,"RULULLU"],[5,8,"RDLDDRURU"],[10,8,"UR"],[9,8,"ULD"],[3,12,"RDLL"],[3,15,"LLLUUU"],[8,15,"U"],[2,2,"R"],[9,11,"UULDDL"],[9,0,"RRDDDD"],[10,13,"LURURD"],[3,11,"R"],[5,15,"URDRU"],[3,10,"R"],[5,12,"R"],[7,12,"DLL"],[4,4,"DRURRURURR"],[9,3,"RDL"],[8,12,"D"],[2,9,"RU"],[11,14,"LDR"],[4,15,"U"],[4,8,"D"],[3,14,"LLU"],[1,12,"RUULULUUR"],[3,0,"DRDRUUL"],[8,4,"DRDLL"]] },
+  { w: 12, h: 16, s: [[7,13,"L"],[1,7,"RRDD"],[5,15,"RUL"],[9,9,"URR"],[2,6,"UU"],[6,12,"URUULDL"],[6,8,"RRDDRDLDL"],[5,13,"L"],[5,9,"ULDD"],[4,7,"URDRRRULLU"],[5,5,"URURRDRDLLU"],[5,1,"URDDR"],[10,7,"R"],[10,6,"LD"],[0,8,"RDRU"],[5,12,"ULDLULUR"],[5,3,"U"],[3,6,"URULURU"]] },
+  { w: 12, h: 16, s: [[9,5,"D"],[8,0,"R"],[5,11,"DLU"],[2,1,"LDDRRDDRR"],[6,6,"DRU"],[5,6,"DLU"],[2,7,"D"],[9,1,"LDRDRD"],[11,6,"UL"],[1,11,"R"],[10,8,"RULU"],[1,8,"DLU"],[10,9,"LUU"],[8,11,"DRRRULLU"],[3,15,"RRUULD"],[7,1,"LDRDRDR"],[1,6,"RULL"],[5,0,"D"],[8,9,"LU"],[1,15,"RUL"],[0,7,"R"],[5,2,"LDRRDD"],[11,10,"L"],[3,7,"U"],[2,12,"DLULDDD"],[9,15,"URD"],[4,0,"DL"],[6,14,"DRRUURRRDD"],[5,9,"LDRRDDDRUUUR"],[11,3,"D"],[2,4,"LLUUUURRR"],[3,8,"RRRD"],[10,1,"DRUU"],[0,10,"R"],[5,4,"L"],[3,2,"L"],[7,4,"DRDDD"],[3,9,"LDRDDDD"]] },
+  { w: 12, h: 16, s: [[5,15,"URRDL"],[5,11,"RDDRR"],[2,5,"R"],[3,7,"ULDDLDLUU"],[9,11,"LDLUURRUUUU"],[5,9,"DRURRUU"],[8,3,"LLURRRURRU"],[5,3,"L"],[5,12,"DLDD"],[5,7,"DL"],[10,10,"RUULUUULULDD"],[1,1,"RULL"],[4,9,"DDDLD"],[10,3,"L"],[3,3,"LDRRDDD"],[0,13,"U"],[5,2,"LULDL"],[1,15,"RRULULDL"],[1,12,"RUUURU"],[3,11,"U"],[3,0,"RRDRU"],[1,7,"UL"],[11,11,"L"],[10,4,"RDDD"],[0,11,"URD"],[8,14,"RDRR"],[6,7,"DRUUUU"],[1,3,"LDDRU"],[11,14,"LUL"],[9,12,"RRD"],[8,1,"LURRR"],[1,2,"LU"],[11,2,"L"]] },
+  { w: 12, h: 16, s: [[10,9,"DRUUU"],[2,4,"DRD"],[5,5,"DD"],[3,12,"RU"],[3,9,"ULL"],[5,12,"RRR"],[10,7,"D"],[1,9,"RDLL"],[7,5,"LURULUL"],[4,1,"RU"],[9,8,"ULURR"],[7,9,"DL"],[8,4,"RULULULU"],[5,3,"DLULUR"],[10,5,"LL"],[5,10,"DRRRU"],[4,9,"DLDLLD"],[2,13,"U"],[6,13,"RDRUR"],[3,13,"R"],[3,7,"LULU"],[4,14,"RU"],[4,5,"D"],[7,8,"RDRDDRDL"],[0,8,"D"],[4,7,"DRDRUURUL"],[6,15,"U"],[0,7,"R"]] }
+];
+
+</script>
+<script>
+// Stand-in for YouTube, used in the preview and web builds. Never shipped in the Playables ZIP.
+const SHOW_AD_PLACEHOLDER = false;
+const Platform = (() => {
+  const KEY = 'hiss-off-preview';
+  let onPause = () => {}, onResume = () => {};
+  return {
+    loaded: () => true, firstFrameReady() {}, gameReady() {}, async sendScore() {}, onAudio() {}, audioOn: () => true,
+    async load() { try { return localStorage.getItem(KEY) || ''; } catch (e) { return ''; } },
+    async save(text) { try { localStorage.setItem(KEY, text); } catch (e) { /* storage blocked */ } },
+    onPause: fn => { onPause = fn; }, onResume: fn => { onResume = fn; },
+    adBreak: () => new Promise(done => {
+      if (!SHOW_AD_PLACEHOLDER) return done();
+      onPause();
+      const box = document.createElement('div');
+      box.className = 'fake-ad';
+      box.innerHTML = '<p>Ad break</p><span>On YouTube, an ad can play here.</span><button class="main">Continue</button>';
+      document.body.append(box);
+      const b = box.querySelector('button'); b.focus();
+      b.onclick = () => { box.remove(); onResume(); done(); };
+    }),
+  };
+})();
+
+</script>
+<script>
+// Draws snakes. All geometry is in board cells; the caller scales the canvas.
+const SnakeArt = (() => {
+  const SKINS = [
+    { body: '#ff6a4d', mark: '#ffd3bd', pattern: 'bands' },
+    { body: '#ffc83d', mark: '#c2700a', pattern: 'diamonds' },
+    { body: '#62d99a', mark: '#167a53', pattern: 'dots' },
+    { body: '#58b9ff', mark: '#e3f4ff', pattern: 'stripe' },
+    { body: '#ff8cc0', mark: '#b62f70', pattern: 'saddles' },
+    { body: '#b69cff', mark: '#5a38c9', pattern: 'bands' },
+    { body: '#f3e2ba', mark: '#94683a', pattern: 'diamonds' },
+  ];
+  const HALF = 0.29;
+
+  // Rounded centre line through a list of points, stored with running length.
+  function makePath(points, radius = 0.5) {
+    const xs = [points[0][0]], ys = [points[0][1]];
+    const unit = (a, b) => { const l = Math.hypot(b[0] - a[0], b[1] - a[1]); return [(b[0] - a[0]) / l, (b[1] - a[1]) / l, l]; };
+    for (let i = 1; i < points.length - 1; i++) {
+      const p = points[i], a = unit(points[i - 1], p), b = unit(p, points[i + 1]);
+      if (Math.abs(a[0] * b[0] + a[1] * b[1]) > 0.999) continue;
+      const r = Math.min(radius, a[2] / 2, b[2] / 2);
+      for (let k = 0; k <= 7; k++) {
+        const t = k / 7, u = 1 - t;
+        xs.push(u * u * (p[0] - a[0] * r) + 2 * u * t * p[0] + t * t * (p[0] + b[0] * r));
+        ys.push(u * u * (p[1] - a[1] * r) + 2 * u * t * p[1] + t * t * (p[1] + b[1] * r));
+      }
+    }
+    const end = points[points.length - 1]; xs.push(end[0]); ys.push(end[1]);
+    const X = [xs[0]], Y = [ys[0]], D = [0];
+    for (let i = 1; i < xs.length; i++) {
+      const l = Math.hypot(xs[i] - X[X.length - 1], ys[i] - Y[Y.length - 1]);
+      if (l > 1e-6) { X.push(xs[i]); Y.push(ys[i]); D.push(D[D.length - 1] + l); }
+    }
+    return { X, Y, D, length: D[D.length - 1] };
+  }
+
+  // Position and heading at distance s; runs on in a straight line past the end.
+  function at(path, s) {
+    const { X, Y, D } = path;
+    let lo = 0, hi = D.length - 1;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (D[m] <= s) lo = m; else hi = m; }
+    const l = D[hi] - D[lo], dx = (X[hi] - X[lo]) / l, dy = (Y[hi] - Y[lo]) / l, k = s - D[lo];
+    return { x: X[lo] + dx * k, y: Y[lo] + dy * k, dx, dy };
+  }
+
+  function draw(g, path, length, skin, o = {}) {
+    const off = o.offset || 0, wave = o.wave || 0;
+    const thick = u => HALF * (u < 1 ? 0.3 + 0.7 * Math.sin(Math.max(0, u) * Math.PI / 2) : 1);
+    const spine = u => {
+      const p = at(path, off + u);
+      if (wave) {
+        const a = wave * Math.sin((off + u) * 2.6 - (o.time || 0) * 14) * Math.min(1, (length - u) / 1.2);
+        p.x -= p.dy * a; p.y += p.dx * a;
+      }
+      return p;
+    };
+    const n = Math.ceil(length * 14), L = [], R = [];
+    for (let i = 0; i <= n; i++) {
+      const u = length * i / n, p = spine(u), h = thick(u);
+      L.push(p.x - p.dy * h, p.y + p.dx * h); R.push(p.x + p.dy * h, p.y - p.dx * h);
+    }
+    const tail = spine(0), head = spine(length);
+    const trace = () => {
+      g.beginPath(); g.moveTo(L[0], L[1]);
+      for (let i = 2; i < L.length; i += 2) g.lineTo(L[i], L[i + 1]);
+      for (let i = R.length - 2; i >= 0; i -= 2) g.lineTo(R[i], R[i + 1]);
+      g.closePath();
+      g.moveTo(tail.x + thick(0), tail.y); g.arc(tail.x, tail.y, thick(0), 0, -7, true);
+      if (o.headless) { g.moveTo(head.x + HALF, head.y); g.arc(head.x, head.y, HALF, 0, -7, true); }
+    };
+    const skull = () => {
+      g.beginPath(); g.moveTo(-0.3, -0.27);
+      g.bezierCurveTo(-0.12, -0.42, 0.14, -0.42, 0.28, -0.25);
+      g.bezierCurveTo(0.42, -0.16, 0.42, 0.16, 0.28, 0.25);
+      g.bezierCurveTo(0.14, 0.42, -0.12, 0.42, -0.3, 0.27);
+      g.closePath();
+    };
+    const atHead = (dy, fn) => { g.save(); g.translate(head.x, head.y + dy); g.rotate(Math.atan2(head.dy, head.dx)); fn(); g.restore(); };
+
+    if (!o.flat) {
+      g.fillStyle = 'rgba(3,24,21,.45)';
+      g.save(); g.translate(0, 0.08); trace(); g.fill(); g.restore();
+      if (!o.headless) atHead(0.08, () => { skull(); g.fill(); });
+    }
+    if (o.glow) {
+      g.strokeStyle = o.glow; g.lineWidth = 0.16; g.lineJoin = 'round';
+      trace(); g.stroke(); if (!o.headless) atHead(0, () => { skull(); g.stroke(); });
+    }
+    g.fillStyle = skin.body; trace(); g.fill();
+
+    g.fillStyle = g.strokeStyle = skin.mark;
+    const back = o.headless ? 0.1 : 0.62;
+    if (skin.pattern === 'stripe') {
+      g.lineWidth = 0.13; g.lineCap = 'round'; g.lineJoin = 'round'; g.beginPath();
+      for (let u = 0.45, first = true; u < length - back + 0.2; u += 0.14, first = false) { const p = spine(u); first ? g.moveTo(p.x, p.y) : g.lineTo(p.x, p.y); }
+      g.stroke();
+    } else {
+      const gap = { bands: 0.5, diamonds: 0.56, dots: 0.42, saddles: 0.4 }[skin.pattern];
+      let side = 1;
+      for (let u = length - back; u > 0.3; u -= gap, side = -side) {
+        const p = spine(u), h = thick(u);
+        g.save(); g.translate(p.x, p.y); g.rotate(Math.atan2(p.dy, p.dx)); g.beginPath();
+        if (skin.pattern === 'bands') g.rect(-0.075, -h, 0.15, h * 2);
+        else if (skin.pattern === 'dots') g.arc(0, 0, h * 0.4, 0, 7);
+        else if (skin.pattern === 'saddles') g.arc(0, side * h, h * 0.72, side > 0 ? Math.PI : 0, side > 0 ? 0 : Math.PI);
+        else { g.moveTo(-0.2, 0); g.lineTo(0, -h * 0.68); g.lineTo(0.2, 0); g.lineTo(0, h * 0.68); }
+        g.fill(); g.restore();
+      }
+    }
+    if (o.headless) return;
+
+    atHead(0, () => {
+      const t = 0.42 + (o.tongue || 0) * 0.24;
+      g.strokeStyle = '#ff3b5c'; g.lineWidth = 0.07; g.lineCap = 'round'; g.lineJoin = 'round';
+      g.beginPath(); g.moveTo(0.3, 0); g.lineTo(t, 0); g.moveTo(t + 0.1, -0.08); g.lineTo(t, 0); g.lineTo(t + 0.1, 0.08); g.stroke();
+      g.fillStyle = skin.body; skull(); g.fill();
+      for (const s of [-1, 1]) {
+        if (o.blink) {
+          g.strokeStyle = '#14201f'; g.lineWidth = 0.06; g.beginPath(); g.moveTo(-0.03, s * 0.2); g.lineTo(0.17, s * 0.2); g.stroke();
+        } else {
+          const big = o.shock ? 0.165 : 0.135;
+          g.fillStyle = '#fff'; g.beginPath(); g.arc(0.07, s * 0.2, big, 0, 7); g.fill();
+          g.fillStyle = '#14201f'; g.beginPath(); g.arc(0.115, s * 0.19, o.shock ? 0.06 : 0.08, 0, 7); g.fill();
+        }
+      }
+    });
+  }
+
+  // The name, written in snakes. Each stroke runs tail to head; the last stroke of a letter gets the face.
+  const LETTERS = {
+    H: { w: 2, strokes: [[[0, 0], [0, 4]], [[0.2, 2], [1.8, 2]], [[2, 4], [2, 0]]] },
+    I: { w: 0, strokes: [[[0, 4], [0, 0]]] },
+    S: { w: 2, strokes: [[[0, 4], [2, 4], [2, 2], [0, 2], [0, 0], [2, 0]]] },
+    O: { w: 2, strokes: [[[1.15, 4], [2, 4], [2, 0], [0, 0], [0, 4], [0.62, 4]]] },
+    F: { w: 2, strokes: [[[0.2, 2], [1.7, 2]], [[0, 4], [0, 0], [2, 0]]] },
+  };
+  const GAP = 1.1;
+  const wordWidth = text => [...text].reduce((sum, ch) => sum + LETTERS[ch].w + GAP, -GAP);
+  function word(g, text, x, y, firstSkin, faces) {
+    [...text].forEach((ch, i) => {
+      const { w, strokes } = LETTERS[ch], skin = SKINS[(firstSkin + i) % SKINS.length];
+      strokes.forEach((pts, k) => {
+        const path = makePath(pts.map(([a, b]) => [a + x, b + y]), 0.6);
+        draw(g, path, path.length, skin, { headless: !(k === strokes.length - 1 && faces.includes(i)) });
+      });
+      x += w + GAP;
+    });
+  }
+  return { SKINS, makePath, at, draw, word, wordWidth };
+})();
+
+</script>
+<script>
+const $ = id => document.getElementById(id);
+const app = $('app'), view = $('view'), g = view.getContext('2d');
+const STEP = { U: [0, -1], D: [0, 1], L: [-1, 0], R: [1, 0] };
+const HEARTS = 3, HINTS = 3;
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ---------- progress: apples won per level, as one digit each ---------- */
+const Progress = {
+  apples: '',
+  total() { return [...this.apples].reduce((a, b) => a + +b, 0); },
+  next() { return Math.min(this.apples.length, LEVELS.length - 1); },
+  done() { return this.apples.length >= LEVELS.length; },
+  // Keeps the better result per level, so a late or older save never loses progress.
+  merge(text) {
+    let old = '';
+    try { old = String(JSON.parse(text || '{}').apples || ''); } catch (e) { /* unreadable save */ }
+    old = (old.match(/^[1-3]*/) || [''])[0].slice(0, LEVELS.length);
+    const n = Math.max(old.length, this.apples.length);
+    this.apples = Array.from({ length: n }, (_, i) => Math.max(+old[i] || 0, +this.apples[i] || 0)).join('');
+  },
+  sent: 0,
+  async save() {
+    // If the first load failed, try again before writing, so older progress is never overwritten.
+    if (!Platform.loaded()) { try { this.merge(await Platform.load()); } catch (e) { return; } }
+    await Platform.save(JSON.stringify({ v: 1, apples: this.apples }));
+  },
+  async win(level, apples) {
+    const list = [...this.apples], before = this.total();
+    list[level] = String(Math.max(+list[level] || 0, apples));
+    this.apples = list.join('');
+    const better = this.total() > before;
+    await this.save();
+    if (better && this.total() > this.sent) { this.sent = this.total(); Platform.sendScore(this.sent); }
+  },
+};
+
+/* ---------- sound: small synthesised effects, only ever after a tap ---------- */
+const Sound = (() => {
+  let ctx = null, on = Platform.audioOn(), noise = null;
+  const ready = () => {
+    if (!on || paused) return null;
+    if (!ctx) {
+      const A = window.AudioContext || window.webkitAudioContext; if (!A) return null;
+      ctx = new A();
+      noise = ctx.createBuffer(1, ctx.sampleRate * 0.5, ctx.sampleRate);
+      const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    if (ctx.state !== 'running') ctx.resume();
+    return ctx;
+  };
+  const tone = (from, to, len, vol, type = 'sine', delay = 0) => {
+    const c = ready(); if (!c) return;
+    const t = c.currentTime + delay, o = c.createOscillator(), v = c.createGain();
+    o.type = type; o.frequency.setValueAtTime(from, t); o.frequency.exponentialRampToValueAtTime(to, t + len);
+    v.gain.setValueAtTime(0.0001, t); v.gain.exponentialRampToValueAtTime(vol, t + 0.012); v.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    o.connect(v).connect(c.destination); o.start(t); o.stop(t + len + 0.03);
+  };
+  const hiss = (from, to, len, vol) => {
+    const c = ready(); if (!c) return;
+    const t = c.currentTime, s = c.createBufferSource(), f = c.createBiquadFilter(), v = c.createGain();
+    s.buffer = noise; f.type = 'bandpass'; f.Q.value = 1.4;
+    f.frequency.setValueAtTime(from, t); f.frequency.exponentialRampToValueAtTime(to, t + len);
+    v.gain.setValueAtTime(vol, t); v.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    s.connect(f).connect(v).connect(c.destination); s.start(t); s.stop(t + len);
+  };
+  const scale = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24];
+  return {
+    leave(run) { const f = 330 * 2 ** (scale[Math.min(run, scale.length - 1)] / 12); hiss(1800, 5200, 0.28, 0.09); tone(f, f * 1.5, 0.16, 0.16, 'triangle', 0.03); },
+    bite() { hiss(700, 160, 0.12, 0.3); tone(190, 62, 0.24, 0.32, 'square'); },
+    win() { [0, 4, 7, 12].forEach((n, i) => tone(392 * 2 ** (n / 12), 396 * 2 ** (n / 12), 0.3, 0.17, 'triangle', i * 0.1)); },
+    lose() { [7, 3, 0].forEach((n, i) => tone(220 * 2 ** (n / 12), 205 * 2 ** (n / 12), 0.32, 0.17, 'triangle', i * 0.15)); },
+    enable(v) { on = v; if (ctx) v && !paused ? ctx.resume() : ctx.suspend(); },
+    pause() { if (ctx) ctx.suspend(); },
+    resume() { if (ctx && on) ctx.resume(); },
+  };
+})();
+
+/* ---------- clock: everything timed runs through here, so pausing stops it all ---------- */
+var paused = false;
+let clock = 0, lastFrame = 0, raf = 0, dirty = true, timers = [];
+const after = (sec, fn) => { timers.push({ at: clock + sec, fn }); };
+const wait = sec => new Promise(done => after(sec, done));
+
+/* ---------- level state ---------- */
+let screen = 'loading', level = 0, snakes = [], board = [], bw = 0, bh = 0;
+let hearts = HEARTS, hints = HINTS, run = 0, result = null, pressed = null, hinted = null, cursor = null, sparks = [];
+let W = 0, H = 0, cell = 0, ox = 0, oy = 0, turned = false;
+
+function loadLevel(n) {
+  const def = LEVELS[n];
+  level = n; bw = def.w; bh = def.h;
+  board = new Array(bw * bh).fill(null);
+  snakes = def.s.map(([x, y, path], i) => {
+    const cells = [[x, y]];
+    for (const c of path) { x += STEP[c][0]; y += STEP[c][1]; cells.push([x, y]); }
+    const first = STEP[path[0]];
+    const s = { cells, dir: [-first[0], -first[1]], skin: SnakeArt.SKINS[(i * 3 + n) % SnakeArt.SKINS.length], state: 'idle', t: 0, off: 0, blinkUntil: 0, shakeUntil: 0 };
+    cells.forEach(([a, b]) => { board[b * bw + a] = s; });
+    return s;
+  });
+  avoidTwins();
+  hearts = HEARTS; hints = HINTS; run = 0; result = null; pressed = hinted = cursor = null; sparks = []; timers = [];
+  $('win').hidden = $('lose').hidden = true; $('next').disabled = false;
+  $('level-name').textContent = `Level ${n + 1}`;
+  $('tip').textContent = n === 0 ? 'Tap a snake to send it out the way it faces.' : n === 1 ? 'One snake is blocked. Clear its way first.' : '';
+  refreshHud(); layout(); scheduleBlink();
+}
+
+// Recolour touching snakes that ended up with the same skin.
+function avoidTwins() {
+  for (const s of snakes) {
+    const near = new Set();
+    for (const [x, y] of s.cells) for (const [dx, dy] of Object.values(STEP)) {
+      const o = x + dx >= 0 && y + dy >= 0 && x + dx < bw && y + dy < bh && board[(y + dy) * bw + x + dx];
+      if (o && o !== s) near.add(o.skin);
+    }
+    if (near.has(s.skin)) s.skin = SnakeArt.SKINS.find(k => !near.has(k)) || s.skin;
+  }
+}
+
+// Walks forward from the head. Returns the free cells and the snake that stops it, if any.
+function lookAhead(s) {
+  let [x, y] = s.cells[0], free = 0;
+  for (;;) {
+    x += s.dir[0]; y += s.dir[1];
+    if (x < 0 || y < 0 || x >= bw || y >= bh) return { free, blocker: null };
+    if (board[y * bw + x]) return { free, blocker: board[y * bw + x] };
+    free++;
+  }
+}
+
+const remaining = () => snakes.filter(s => s.state !== 'leaving' && s.state !== 'gone').length;
+
+function refreshHud() {
+  const n = remaining();
+  $('left').textContent = n === 1 ? '1 snake left' : `${n} snakes left`;
+  const box = $('hearts');
+  if (box.children.length !== HEARTS) box.innerHTML = '<svg><use href="#heart"/></svg>'.repeat(HEARTS);
+  [...box.children].forEach((h, i) => h.classList.toggle('lost', i >= hearts));
+  box.setAttribute('aria-label', `${hearts} of ${HEARTS} hearts left`);
+  $('hints-left').textContent = hints; $('hint').disabled = !hints || !!result; $('restart').disabled = !!result;
+}
+
+/* ---------- layout ---------- */
+function layout() {
+  const w = app.clientWidth, h = app.clientHeight;
+  if (!w || !h) return;                       // Android can start at zero size
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  W = w; H = h;
+  if (view.width !== Math.round(w * dpr) || view.height !== Math.round(h * dpr)) { view.width = Math.round(w * dpr); view.height = Math.round(h * dpr); }
+  dirty = true;
+  if (screen !== 'play' || !snakes.length) return;
+  const r = $('stage').getBoundingClientRect(), pad = 0.5;
+  const fit = (a, b) => Math.min(r.width / (a + pad), r.height / (b + pad), 72);
+  turned = fit(bh, bw) > fit(bw, bh) * 1.02;  // lay tall boards on their side when that shows them bigger
+  const cw = turned ? bh : bw, ch = turned ? bw : bh;
+  cell = Math.max(4, fit(cw, ch));
+  ox = r.left + (r.width - cw * cell) / 2; oy = r.top + (r.height - ch * cell) / 2;
+  for (const s of snakes) {
+    const pts = s.cells.map(([x, y]) => place(x, y)).reverse();
+    const [tx, ty] = pts[0], [nx, ny] = pts[1];
+    pts[0] = [tx + (tx - nx) * 0.28, ty + (ty - ny) * 0.28];
+    const head = pts[pts.length - 1];
+    s.face = turned ? [s.dir[1], -s.dir[0]] : s.dir;
+    s.path = SnakeArt.makePath([...pts, [head[0] + s.face[0], head[1] + s.face[1]]]);
+    s.length = s.path.length - 1;
+    s.head = head;
+    const px = ox + head[0] * cell, py = oy + head[1] * cell;
+    s.exit = (s.face[0] > 0 ? W - px : s.face[0] < 0 ? px : s.face[1] > 0 ? H - py : py) / cell;
+  }
+}
+const place = (x, y) => turned ? [y + 0.5, bw - x - 0.5] : [x + 0.5, y + 0.5];
+
+/* ---------- moves ---------- */
+function send(s) {
+  if (!s || s.state !== 'idle' || result) return;
+  const { free, blocker } = lookAhead(s);
+  s.t = 0;
+  if (hinted === s) hinted = null;
+  if (!blocker) {
+    s.state = 'leaving';
+    s.cells.forEach(([x, y]) => { board[y * bw + x] = null; });
+    Sound.leave(run++);
+    if (level < 2) $('tip').textContent = '';
+    say(`Out. ${remaining()} left.`);
+  } else {
+    s.state = 'biting'; s.reach = free + 0.34; s.blocker = blocker; s.bitten = false; run = 0;
+  }
+  refreshHud(); dirty = true;
+}
+
+function bite(s) {
+  s.bitten = true; hearts--; Sound.bite();
+  const h = s.head; sparks.push({ x: h[0] + s.face[0] * (s.reach + 0.45), y: h[1] + s.face[1] * (s.reach + 0.45), t: 0 });
+  s.blocker.shakeUntil = clock + 0.35;
+  say(`Blocked. ${hearts} hearts left.`);
+  if (hearts <= 0) {
+    result = 'lose'; pressed = null;
+    after(0.75, () => { Sound.lose(); $('lose').hidden = false; $('retry').focus({ preventScroll: true }); });
+  }
+  refreshHud();
+}
+
+function finish() {
+  result = 'win'; refreshHud();
+  Progress.win(level, hearts); Sound.win();
+  const last = level === LEVELS.length - 1;
+  $('win-apples').innerHTML = [0, 1, 2].map(i => `<svg class="${i < hearts ? '' : 'off'}"><use href="#apple"/></svg>`).join('');
+  $('win-apples').setAttribute('aria-label', `${hearts} of 3 apples`);
+  $('win-title').textContent = last ? 'You cleared all 100!' : `Level ${level + 1} clear`;
+  $('win-text').textContent = last ? `That was the last level. You have ${Progress.total()} of ${LEVELS.length * 3} apples.`
+    : hearts === 3 ? 'No bites. All three apples.' : hearts === 2 ? 'One bite. Two apples.' : 'Two bites. One apple.';
+  $('next').textContent = last ? 'See all levels' : 'Next level';
+  $('win').hidden = false; $('next').focus({ preventScroll: true });
+  say($('win-title').textContent);
+}
+
+async function goNext() {
+  if ($('next').disabled) return;
+  $('next').disabled = true;
+  // The break sits between two levels. If no ad comes, play carries on.
+  await Promise.race([Platform.adBreak(), wait(4)]);
+  if (screen !== 'play' || result !== 'win') return;
+  if (level === LEVELS.length - 1) show('levels'); else loadLevel(level + 1);
+}
+
+function useHint() {
+  if (!hints || result) return;
+  if (hinted && hinted.state === 'idle') return;
+  const free = snakes.filter(s => s.state === 'idle' && !lookAhead(s).blocker);
+  if (!free.length) return;
+  hinted = free[Math.floor(Math.random() * free.length)];
+  hints--; refreshHud(); dirty = true;
+}
+
+function scheduleBlink() {
+  after(0.9 + Math.random() * 1.6, () => {
+    const idle = snakes.filter(s => s.state === 'idle');
+    if (idle.length) { idle[Math.floor(Math.random() * idle.length)].blinkUntil = clock + 0.14; dirty = true; after(0.16, () => { dirty = true; }); }
+    if (screen === 'play' && !result) scheduleBlink();
+  });
+}
+
+/* ---------- frame ---------- */
+function update(dt) {
+  clock += dt;
+  if (timers.length) {
+    const due = timers.filter(t => t.at <= clock);
+    if (due.length) { timers = timers.filter(t => t.at > clock); due.forEach(t => t.fn()); }
+  }
+  let moving = false;
+  for (const s of snakes) {
+    if (s.shakeUntil > clock - 0.1) moving = true;
+    if (s.state === 'leaving') {
+      moving = true; s.t += dt; s.off += (7 + 46 * s.t) * dt;
+      if (s.off > s.exit + s.length + 1) { s.state = 'gone'; }
+    } else if (s.state === 'biting') {
+      moving = true; s.t += dt;
+      const out = 0.07 + s.reach / 22, hold = 0.1, home = 0.16 + s.reach / 26;
+      if (s.t < out) s.off = s.reach * (s.t / out) ** 1.6;
+      else if (s.t < out + hold) { s.off = s.reach; if (!s.bitten) bite(s); }
+      else if (s.t < out + hold + home) { const k = (s.t - out - hold) / home; s.off = s.reach * (1 - k * k * (3 - 2 * k)); if (!s.bitten) bite(s); }
+      else { if (!s.bitten) bite(s); s.off = 0; s.state = 'idle'; }
+    }
+  }
+  sparks = sparks.filter(p => (p.t += dt) < 0.4);
+  if (sparks.length) moving = true;
+  if (moving || hinted || pressed) dirty = true;
+  if (screen === 'play' && !result && snakes.length && snakes.every(s => s.state === 'gone')) finish();
+}
+
+function render() {
+  const k = view.width / W;
+  g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, view.width, view.height);
+  if (screen === 'home') return renderHome(k);
+  if (screen !== 'play') return;
+  g.setTransform(cell * k, 0, 0, cell * k, ox * k, oy * k);
+  const cw = turned ? bh : bw, ch = turned ? bw : bh;
+  g.fillStyle = '#2f7565';
+  g.globalAlpha = result === 'win' ? 0.35 : 1;
+  for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) { g.beginPath(); g.arc(x + 0.5, y + 0.5, 0.07, 0, 7); g.fill(); }
+  g.globalAlpha = 1;
+
+  const focus = pressed || cursor;
+  if (focus && focus.state === 'idle') lane(focus, 'rgba(255,244,220,.75)');
+  for (const s of snakes) if (s.state === 'biting') lane(s, '#ff6a4d', s.reach + 0.4);
+
+  const top = [];
+  for (const s of snakes) {
+    if (s.state === 'gone') continue;
+    if (s.state !== 'idle' || s === focus || s === hinted) top.push(s); else paint(s, null);
+  }
+  for (const s of top) paint(s, s === hinted ? `rgba(255,200,61,${calm ? 1 : 0.65 + 0.35 * Math.sin(clock * 7)})` : s === focus && s.state === 'idle' ? '#fff4dc' : null);
+
+  for (const p of sparks) {
+    const t = p.t / 0.4;
+    g.strokeStyle = `rgba(255,244,220,${1 - t})`; g.lineWidth = 0.1; g.lineCap = 'round'; g.beginPath();
+    for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4 + 0.3, r = 0.3 + t * 0.7; g.moveTo(p.x + Math.cos(a) * r, p.y + Math.sin(a) * r); g.lineTo(p.x + Math.cos(a) * (r + 0.24 * (1 - t)), p.y + Math.sin(a) * (r + 0.24 * (1 - t))); }
+    g.stroke();
+  }
+}
+
+function paint(s, glow) {
+  const shaking = s.shakeUntil > clock;
+  g.save();
+  if (shaking) g.translate(Math.sin(clock * 70) * 0.06, 0);
+  SnakeArt.draw(g, s.path, s.length, s.skin, {
+    offset: s.off, wave: s.state === 'leaving' && !calm ? 0.09 : 0, time: clock, glow,
+    tongue: s.state === 'leaving' ? 0.5 + 0.5 * Math.sin(clock * 26) : s === pressed ? 1 : 0,
+    blink: s.blinkUntil > clock, shock: shaking || (s.state === 'biting' && s.bitten),
+  });
+  g.restore();
+}
+
+// Dotted lane in front of a head, so it is clear where the snake will go.
+function lane(s, color, reach) {
+  const cw = turned ? bh : bw, ch = turned ? bw : bh, [hx, hy] = s.head, [fx, fy] = s.face;
+  const edge = fx > 0 ? cw - hx : fx < 0 ? hx : fy > 0 ? ch - hy : hy;
+  g.strokeStyle = color; g.lineWidth = 0.13; g.lineCap = 'round'; g.setLineDash([0.001, 0.34]);
+  g.beginPath(); g.moveTo(hx + fx * 0.75, hy + fy * 0.75); g.lineTo(hx + fx * (reach || edge + 0.2), hy + fy * (reach || edge + 0.2)); g.stroke(); g.setLineDash([]);
+}
+
+function renderHome(k) {
+  const r = $('logo-space').getBoundingClientRect();
+  const top = SnakeArt.wordWidth('HISS'), low = SnakeArt.wordWidth('OFF'), row = top + 2.4 + low;
+  const wide = Math.min(r.width / (row + 2.4), r.height / 6), tall = Math.min(r.width / (top + 1.8), r.height / 12);
+  const u = Math.min(Math.max(wide, tall), 46), one = wide >= tall, w = one ? row : top, h = one ? 4 : 9.9;
+  const x0 = r.left + (r.width - w * u) / 2, y0 = r.top + (r.height - h * u) / 2;
+  g.setTransform(u * k, 0, 0, u * k, x0 * k, y0 * k);
+  g.fillStyle = '#195247';
+  for (let y = -Math.ceil(y0 / u); y * u < H - y0; y++) for (let x = -Math.ceil(x0 / u); x * u < W - x0; x++) { g.beginPath(); g.arc(x, y, 0.09, 0, 7); g.fill(); }
+  SnakeArt.word(g, 'HISS', 0, 0, 0, [3]);
+  if (one) SnakeArt.word(g, 'OFF', top + 2.4, 0, 4, [0]); else SnakeArt.word(g, 'OFF', (top - low) / 2, 5.9, 4, [0]);
+}
+
+function frame(now) {
+  raf = 0; if (paused) return;
+  const dt = Math.min(0.05, (now - lastFrame) / 1000 || 0); lastFrame = now;
+  update(dt);
+  if (dirty && W) { dirty = false; render(); }
+  raf = requestAnimationFrame(frame);
+}
+
+/* ---------- screens ---------- */
+function show(name) {
+  screen = name; app.dataset.screen = name; pressed = cursor = null;
+  view.tabIndex = name === 'play' ? 0 : -1;
+  if (name === 'home') {
+    $('start').textContent = Progress.done() ? 'Play again' : Progress.next() ? `Play level ${Progress.next() + 1}` : 'Play';
+    $('apple-total').textContent = `${Progress.total()} of ${LEVELS.length * 3} apples`;
+    $('home-apples').hidden = $('home-levels').hidden = !Progress.apples.length;
+  }
+  if (name === 'levels') buildGrid();
+  layout(); dirty = true;
+}
+
+function buildGrid() {
+  const next = Progress.next(), done = Progress.done();
+  $('levels-total').textContent = `${Progress.total()} of ${LEVELS.length * 3}`;
+  $('grid').innerHTML = LEVELS.map((_, i) => {
+    const a = Progress.apples[i], now = !a && i === next;
+    return `<button data-n="${i}" ${a ? `data-a="${a}"` : ''} ${now ? 'class="now"' : ''} ${a || now ? '' : 'disabled'} aria-label="Level ${i + 1}${a ? `, ${a} of 3 apples` : now ? '' : ', locked'}">${i + 1}<i><b></b></i></button>`;
+  }).join('');
+  const at = done ? null : $('grid').children[next];
+  if (at) at.scrollIntoView({ block: 'center' });
+}
+
+let cameFrom = 'home';
+const openLevels = () => { cameFrom = screen; show('levels'); };
+const closeLevels = () => { if (cameFrom === 'play' && result === 'win' && !$('win').hidden && level === LEVELS.length - 1) cameFrom = 'home'; show(cameFrom); };
+const play = n => { show('play'); loadLevel(n); };
+const say = text => { $('say').textContent = text; };
+
+/* ---------- input ---------- */
+function snakeNear(e) {
+  const x = (e.clientX - ox) / cell, y = (e.clientY - oy) / cell;
+  let best = null, dist = 0.95;                 // forgiving: a near miss still counts
+  for (const s of snakes) if (s.state === 'idle') for (const [a, b] of s.cells) {
+    const [px, py] = place(a, b), d = Math.max(Math.abs(px - x), Math.abs(py - y));
+    if (d < dist) { dist = d; best = s; }
+  }
+  return best;
+}
+view.addEventListener('pointerdown', e => {
+  if (paused || screen !== 'play' || result || e.button > 0) return;
+  cursor = null; pressed = snakeNear(e); dirty = true;
+  if (pressed) { try { view.setPointerCapture(e.pointerId); } catch (err) { /* pointer already gone */ } }
+});
+view.addEventListener('pointermove', e => {
+  if (pressed && snakeNear(e) !== pressed) { pressed = null; dirty = true; }   // slide off to cancel
+  if (e.pointerType === 'mouse' && !e.buttons) view.style.cursor = screen === 'play' && !result && snakeNear(e) ? 'pointer' : 'default';
+});
+view.addEventListener('pointerup', () => { const s = pressed; pressed = null; dirty = true; if (s && !paused) send(s); });
+view.addEventListener('pointercancel', () => { pressed = null; dirty = true; });
+
+view.addEventListener('keydown', e => {
+  if (paused || screen !== 'play' || result) return;
+  const d = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[e.key];
+  const idle = snakes.filter(s => s.state === 'idle');
+  if (d && idle.length) {
+    e.preventDefault();
+    if (!cursor || cursor.state !== 'idle') cursor = idle[0];
+    else {
+      let best = null, cost = Infinity;
+      for (const s of idle) {
+        const dx = s.head[0] - cursor.head[0], dy = s.head[1] - cursor.head[1], along = dx * d[0] + dy * d[1], side = Math.abs(dx * d[1]) + Math.abs(dy * d[0]);
+        if (along > 0.1 && along + side * 2 < cost) { cost = along + side * 2; best = s; }
+      }
+      if (best) cursor = best;
+    }
+    dirty = true;
+  } else if ((e.key === 'Enter' || e.key === ' ') && cursor) { e.preventDefault(); const s = cursor; cursor = null; send(s); }
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !paused && screen === 'levels') closeLevels(); });
+
+const click = (id, fn) => $(id).addEventListener('click', () => { if (!paused) fn(); });
+click('start', () => play(Progress.done() ? 0 : Progress.next()));
+click('home-levels', openLevels); click('open-levels', openLevels); click('back', closeLevels);
+click('restart', () => loadLevel(level)); click('retry', () => loadLevel(level));
+click('hint', useHint); click('next', goNext);
+$('grid').addEventListener('click', e => { const b = e.target.closest('button'); if (b && !b.disabled && !paused) play(+b.dataset.n); });
+
+/* ---------- YouTube lifecycle ---------- */
+function pause() {
+  if (paused) return;
+  paused = true; pressed = null; app.classList.add('paused');
+  cancelAnimationFrame(raf); raf = 0; Sound.pause(); Progress.save();
+}
+function resume() {
+  if (!paused) return;
+  paused = false; app.classList.remove('paused'); Sound.resume(); dirty = true;
+  lastFrame = performance.now(); if (!raf) raf = requestAnimationFrame(frame);
+}
+Platform.onPause(pause); Platform.onResume(resume);
+Platform.onAudio(on => Sound.enable(on));
+new ResizeObserver(layout).observe(app);
+
+(async () => {
+  layout(); raf = requestAnimationFrame(frame);
+  Platform.firstFrameReady();
+  const loading = Platform.load().then(text => { Progress.merge(text); if (screen === 'home') show('home'); }).catch(() => {});
+  await Promise.race([loading, wait(4)]);
+  show('home'); if (W) render();
+  Platform.gameReady();
+})();
+
+</script>
+</body>
+</html>
